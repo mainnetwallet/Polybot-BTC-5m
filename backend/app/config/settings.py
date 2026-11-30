@@ -62,7 +62,8 @@ class Settings(BaseSettings):
     order_proxy_enabled: bool = False
     order_proxy_url: str = ""  # empty = no relay; set your own relay URL only if you run one
     clob_ws_url: str = "wss://ws-subscriptions-clob.polymarket.com/ws/market"
-    rtds_ws_url: str = "wss://ws-live-data.polymarket.com"
+    rtds_ws_url: str = "wss://ws-live-data.polymarket.com"  # deprecated: price topics moved to PolyBolt, unused
+    polybolt_ws_url: str = "wss://ws-live-v2.polymarket.com/ws"  # BTC price feed (needs CLOB API credentials)
     # Since 2026-08-14 Polymarket's 5-minute crypto markets settle on the Chainlink 60-second TWAP (both
     # the price to beat and the final price); the bot streams only that official series (no spot fallback).
     btc_price_enabled: bool = True  # dashboard-only official Polymarket BTC price / price-to-beat

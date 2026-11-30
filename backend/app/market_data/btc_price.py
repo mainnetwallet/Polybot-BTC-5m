@@ -4,14 +4,15 @@ Polymarket's 5-minute BTC markets resolve UP when the Chainlink BTC/USD *60-seco
 window end is >= the same TWAP at the window start (the "price to beat"); this has been the rule
 since 2026-08-14 (docs.polymarket.com changelog). The plain spot price is NOT what the site shows.
 Only official Polymarket data is used here, with no estimates:
-  * current price  -> Chainlink BTC/USD 60s TWAP stream from Polymarket's real-time data socket (RTDS,
-                      topic ``crypto_prices_twap_sixty``)
+  * current price  -> Chainlink BTC/USD 60s TWAP stream from Polymarket's PolyBolt live-data socket
+                      (channel ``price.crypto.twap``, filter ``btcusd`` / 60s; needs CLOB API credentials).
+                      The old RTDS socket no longer serves price topics (it answers "moved to PolyBolt").
   * price to beat  -> the event's ``eventMetadata.priceToBeat`` from the Gamma API (the value the
                       Polymarket event page displays)
 Gamma only publishes ``eventMetadata.priceToBeat`` some time AFTER a window starts (sometimes only
 after it closes), so on its own the dashboard shows no Price To Beat for the live window. The price to
 beat is by definition the same TWAP60 series at the window boundary, so while Gamma has not answered
-it is read from the RTDS tick stamped at the window start (same official Polymarket stream, never a
+it is read from the stream tick stamped at the window start (same official Polymarket stream, never a
 spot/exchange price or an estimate); Gamma's value replaces it as soon as it is published. If the
 server starts mid-window the start tick was never seen, so the price to beat stays missing until Gamma
 publishes it (no website/spot "open price" is ever substituted).
@@ -60,13 +61,11 @@ BROWSER_HEADERS = {
     "Origin": "https://polymarket.com",
     "Referer": "https://polymarket.com/",
 }
-# Every variant is the same official RTDS Chainlink BTC/USD (TWAP60) stream; they only differ in how the
-# connection is opened, so a server/proxy quirk on one form cannot leave the price blank.
-#   mode: 0 whole topic filtered client-side (verified live: streams every second), 1 same + Origin,
-#         2 server-side btc/usd filter, 3 same + Origin (the server-side filter only returned one
-#         history batch and no live updates when checked)
-_WS_VARIANT_COUNT = 4
-DEFAULT_TOPIC = "crypto_prices_twap_sixty"  # Chainlink BTC/USD 60s TWAP, the series Polymarket settles on
+# Both variants are the same official PolyBolt stream; they only differ in whether the connection sends an
+# Origin header, so a server/proxy quirk on one form cannot leave the price blank.
+_WS_VARIANT_COUNT = 2
+POLYBOLT_CHANNEL = "price.crypto.twap"  # Chainlink BTC/USD 60s TWAP, the series Polymarket settles on
+POLYBOLT_FILTER = {"symbol": "btcusd", "window_seconds": 60}
 
 
 def _now_ms() -> int:
@@ -89,6 +88,7 @@ class BtcPriceFeed:
         self._last_error: str | None = None
         self._reconnects = 0
         self._messages = 0  # BTC ticks received
+        self._creds: tuple[str, str, str] | None = None
         self._sub_mode = 0  # connection variant that last produced data
         self._beat_error: str | None = None
         self._running = False
@@ -340,6 +340,15 @@ class BtcPriceFeed:
             return
         if not isinstance(message, dict):
             return
+        status = message.get("statusCode")
+        if isinstance(status, int) and status >= 400:
+            body = message.get("body")
+            text = body.get("message") if isinstance(body, dict) else body
+            self._last_error = f"server error {status}: {text}"
+            return
+        if message.get("op") == "error" or message.get("error"):
+            self._last_error = f"server error: {message.get('error') or message.get('message') or message}"
+            return
         # Only the Chainlink topic is ever subscribed, so the topic string is not checked: the
         # history batch can carry a different type/topic label than live updates.
         payload = message.get("payload")
@@ -357,7 +366,9 @@ class BtcPriceFeed:
             self._ingest(payload)
 
     def _ingest(self, row: dict) -> None:
-        price = _to_float(row.get("value"))
+        price = _to_float(row.get("full_accuracy_value"))
+        if price is None:
+            price = _to_float(row.get("value"))
         if price is None:
             price = _to_float(row.get("price"))
         if price is None:
@@ -371,18 +382,52 @@ class BtcPriceFeed:
         self._record(ts_ms, price)
 
     @staticmethod
-    def _subscribe_frame(mode: int, topic: str = DEFAULT_TOPIC) -> str:
-        """RTDS subscription frame. Modes 0/1 subscribe to the whole topic and rely on the
-        client-side btc symbol filter in handle_message; modes 2/3 filter btc/usd server-side."""
-        subscription: dict = {"topic": topic, "type": "*"}
-        if mode >= 2:
-            subscription["filters"] = json.dumps({"symbol": "btc/usd"})
-        return json.dumps({"action": "subscribe", "subscriptions": [subscription]})
+    def _subscribe_frame(mode: int = 0) -> str:
+        """PolyBolt subscription frame: Chainlink BTC/USD 60s TWAP (the series Polymarket settles on)."""
+        return json.dumps(
+            {"op": "subscribe", "subscriptions": [{"channel": POLYBOLT_CHANNEL, "filter": dict(POLYBOLT_FILTER)}]}
+        )
+
+    @staticmethod
+    def _auth_frame(creds: tuple[str, str, str]) -> str:
+        key, secret, passphrase = creds
+        return json.dumps({"op": "auth", "auth": {"apiKey": key, "secret": secret, "passphrase": passphrase}})
+
+    def _derive_credentials(self) -> tuple[str, str, str]:
+        from py_clob_client_v2 import ClobClient
+
+        s = self._settings
+        client = ClobClient(
+            host=s.clob_base_url,
+            chain_id=s.polymarket_chain_id,
+            key=s.polymarket_private_key,
+            signature_type=s.polymarket_signature_type,
+            funder=s.polymarket_funder_address or None,
+        )
+        creds = client.create_or_derive_api_key()
+        return creds.api_key, creds.api_secret, creds.api_passphrase
+
+    async def _credentials(self) -> tuple[str, str, str]:
+        """CLOB API credentials PolyBolt needs for price channels: the .env values, else derived from the key."""
+        if self._creds is not None:
+            return self._creds
+        s = self._settings
+        key, secret, passphrase = (s.polymarket_api_key.strip(), s.polymarket_api_secret.strip(), s.polymarket_api_passphrase.strip())
+        if key and secret and passphrase:
+            self._creds = (key, secret, passphrase)
+            return self._creds
+        if not s.polymarket_private_key.strip():
+            raise RuntimeError(
+                "PolyBolt price feed needs CLOB API credentials: set POLYMARKET_API_KEY / POLYMARKET_API_SECRET / "
+                "POLYMARKET_API_PASSPHRASE (or POLYMARKET_PRIVATE_KEY so they can be derived)"
+            )
+        self._creds = await asyncio.to_thread(self._derive_credentials)
+        return self._creds
 
     def _connect(self, mode: int = 0):
         kwargs: dict = dict(
-            # RTDS keeps the socket alive with the text "PING" frame (sent below); protocol-level
-            # pings are not required and a missed pong must not drop a healthy stream.
+            # The server pings every ~25s and the websockets library answers protocol pings itself; no
+            # client heartbeat is needed (the old RTDS text "PING" is gone).
             ping_interval=None,
             close_timeout=5,
             open_timeout=10,
@@ -390,7 +435,7 @@ class BtcPriceFeed:
         )
         if mode % 2 == 1:
             kwargs["origin"] = "https://polymarket.com"
-        return websockets.connect(self._settings.rtds_ws_url, **kwargs)
+        return websockets.connect(self._settings.polybolt_ws_url, **kwargs)
 
     async def _stream(self) -> None:
         backoff = 0.5
@@ -398,19 +443,25 @@ class BtcPriceFeed:
         while self._running:
             got_tick = False
             try:
+                creds = await self._credentials()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self._last_error = f"{type(exc).__name__}: {exc}"
+                logger.warning("btc price credentials unavailable: %s", self._last_error)
+                await asyncio.sleep(15.0)  # do not hammer the API-key endpoint
+                continue
+            try:
                 async with self._connect(mode) as ws:
+                    await ws.send(self._auth_frame(creds))
                     await ws.send(self._subscribe_frame(mode))
                     self._connected = True
                     logger.info("btc price ws connected (mode %s)", mode)
                     opened = time.monotonic()
                     ticks_seen = self._messages
                     last_tick = opened
-                    next_ping = opened + 5.0
                     while self._running:
                         now = time.monotonic()
-                        if now >= next_ping:
-                            await ws.send("PING")
-                            next_ping = now + 5.0
                         if self._messages != ticks_seen:
                             ticks_seen = self._messages
                             last_tick = now
@@ -429,7 +480,7 @@ class BtcPriceFeed:
                             continue
                         if isinstance(raw, bytes):
                             raw = raw.decode("utf-8", errors="replace")
-                        if not raw.strip() or raw.strip().upper() == "PONG":
+                        if not raw.strip() or raw.strip().upper() in ("PING", "PONG"):
                             continue
                         self.handle_message(raw)
             except asyncio.CancelledError:

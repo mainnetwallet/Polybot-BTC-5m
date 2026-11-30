@@ -22,12 +22,14 @@ def _market(start: datetime) -> MarketInfo:
     )
 
 
-def _frame(ts_ms: int, value: float, symbol: str = "btc/usd") -> str:
+def _frame(ts_ms: int, value: float, symbol: str = "btcusd") -> str:
     return json.dumps(
         {
-            "topic": "crypto_prices_chainlink",
-            "type": "update",
-            "payload": {"symbol": symbol, "timestamp": ts_ms, "value": value},
+            "v": 1,
+            "channel": "price.crypto.twap",
+            "seq": 1,
+            "ts": ts_ms,
+            "payload": {"symbol": symbol, "timestamp": ts_ms, "value": value, "window_seconds": 60},
         }
     )
 
@@ -72,9 +74,9 @@ def test_no_price_to_beat_without_a_tick_at_the_window_start():
 
 def test_ignores_other_symbols_and_bad_frames():
     feed = BtcPriceFeed(Settings())
-    feed.handle_message(_frame(1, 3000.0, symbol="eth/usd"))
+    feed.handle_message(_frame(1, 3000.0, symbol="ethusd"))
     feed.handle_message("not json")
-    feed.handle_message(json.dumps({"topic": "crypto_prices_chainlink", "payload": {"symbol": "btc/usd", "value": "x"}}))
+    feed.handle_message(json.dumps({"channel": "price.crypto.twap", "payload": {"symbol": "btcusd", "value": "x"}}))
     assert feed.latest is None
 
 
@@ -83,12 +85,34 @@ def test_initial_batch_is_ingested():
     feed.handle_message(
         json.dumps(
             {
-                "topic": "crypto_prices_chainlink",
-                "payload": {"symbol": "btc/usd", "data": [{"timestamp": 1, "value": 1.5}, {"timestamp": 2, "value": 2.5}]},
+                "channel": "price.crypto.twap",
+                "snapshot": True,
+                "payload": {"symbol": "btcusd", "data": [{"timestamp": 1, "value": 1.5}, {"timestamp": 2, "value": 2.5}]},
             }
         )
     )
     assert feed.latest == (2, 2.5)
+
+
+def test_polybolt_frames_and_errors():
+    feed = BtcPriceFeed(Settings())
+    sub = json.loads(feed._subscribe_frame())
+    assert sub["op"] == "subscribe"
+    assert sub["subscriptions"] == [
+        {"channel": "price.crypto.twap", "filter": {"symbol": "btcusd", "window_seconds": 60}}
+    ]
+    auth = json.loads(feed._auth_frame(("k", "s", "p")))
+    assert auth == {"op": "auth", "auth": {"apiKey": "k", "secret": "s", "passphrase": "p"}}
+    # the exact decimal string is preferred over the float value
+    feed.handle_message(
+        json.dumps(
+            {"channel": "price.crypto.twap", "payload": {"symbol": "btcusd", "timestamp": 5, "value": 1.0, "full_accuracy_value": "78803.715261094"}}
+        )
+    )
+    assert feed.latest == (5, 78803.715261094)
+    # a server error frame is surfaced, not silently dropped
+    feed.handle_message(json.dumps({"body": {"message": "Price topics moved to PolyBolt"}, "statusCode": 400}))
+    assert "moved to PolyBolt" in (feed._last_error or "")
 
 
 class _Resp:
@@ -157,29 +181,23 @@ async def test_price_to_beat_comes_from_gamma_event_metadata_first():
     assert "down" in feed.snapshot(market)["price_to_beat_error"]
 
 
-def test_current_price_stream_is_the_twap60_topic():
+def test_current_price_stream_is_the_twap60_channel():
     sub = json.loads(BtcPriceFeed._subscribe_frame(0))["subscriptions"][0]
-    assert sub["topic"] == "crypto_prices_twap_sixty"
+    assert sub["channel"] == "price.crypto.twap"
+    assert sub["filter"] == {"symbol": "btcusd", "window_seconds": 60}
     assert BtcPriceFeed(Settings()).snapshot(None)["price_source"] == "chainlink-twap60"
 
 
-def test_subscription_frames():
-    def sub(mode):
-        return json.loads(BtcPriceFeed._subscribe_frame(mode))["subscriptions"][0]
-
-    assert sub(0)["topic"] == "crypto_prices_twap_sixty" and "filters" not in sub(0)  # default: unfiltered
-    assert "filters" not in sub(1)
-    assert json.loads(sub(2)["filters"]) == {"symbol": "btc/usd"}
-    assert "filters" in sub(3)
+def test_other_symbols_are_ignored():
     feed = BtcPriceFeed(Settings())
-    feed.handle_message(_frame(5, 3000.0, symbol="eth/usd"))  # unfiltered stream: other symbols ignored
+    feed.handle_message(_frame(5, 3000.0, symbol="ethusd"))
     feed.handle_message(_frame(6, 71_111.0))
     assert feed.latest == (6, 71_111.0)
 
 
 def test_history_batch_with_any_topic_label_is_parsed():
     feed = BtcPriceFeed(Settings())
-    batch = {"payload": {"data": [{"timestamp": 1000, "value": 71_000.5}, {"timestamp": 2000, "value": 71_001.5}], "symbol": "btc/usd"}}
+    batch = {"payload": {"data": [{"timestamp": 1000, "value": 71_000.5}, {"timestamp": 2000, "value": 71_001.5}], "symbol": "btcusd"}}
     feed.handle_message(json.dumps(batch))
     assert feed.latest == (2000, 71_001.5)
 

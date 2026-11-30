@@ -1,9 +1,9 @@
 """Live diagnostic for the Price To Beat / Current Price feed.
 
-Run from the repo root:   .venv\Scripts\python.exe scripts\check_btc_feed.py
+Run from the repo root:   .venv/bin/python scripts/check_btc_feed.py   (Windows: .venv\\Scripts\\python.exe scripts\\check_btc_feed.py)
 Prints exactly what Polymarket answers so a blocked/changed endpoint is obvious:
   * Gamma eventMetadata.priceToBeat (the default Price To Beat source) for the current window
-  * the first frames of every RTDS connection variant on the configured topic (default: Chainlink 60s TWAP)
+  * the first frames of every PolyBolt connection variant (Chainlink BTC/USD 60s TWAP, authenticated)
 Compare the printed values with the Polymarket event page of the same window.
 """
 from __future__ import annotations
@@ -39,9 +39,12 @@ async def check_gamma(settings: Settings) -> None:
 
 async def check_ws(settings: Settings, mode: int, seconds: float = 10.0) -> None:
     feed = BtcPriceFeed(settings)
-    print(f"== RTDS topic {"crypto_prices_twap_sixty"} mode {mode} (filtered={mode >= 2}, origin={mode % 2 == 1})")
+    print(f"== PolyBolt {settings.polybolt_ws_url} mode {mode} (origin={mode % 2 == 1})")
     try:
+        creds = await feed._credentials()
+        print("  credentials: ok")
         async with feed._connect(mode) as ws:
+            await ws.send(feed._auth_frame(creds))
             await ws.send(feed._subscribe_frame(mode))
             end = time.monotonic() + seconds
             shown = 0
@@ -49,14 +52,13 @@ async def check_ws(settings: Settings, mode: int, seconds: float = 10.0) -> None
                 try:
                     raw = await asyncio.wait_for(ws.recv(), timeout=1.0)
                 except (TimeoutError, asyncio.TimeoutError):
-                    await ws.send("PING")
                     continue
                 text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
                 feed.handle_message(text)
-                if shown < 3 and text.strip().upper() != "PONG":
+                if shown < 3 and text.strip().upper() not in ("PING", "PONG"):
                     print("  frame:", text[:220])
                     shown += 1
-            print(f"  ticks parsed: {feed._messages}  latest: {feed.latest}")
+            print(f"  ticks parsed: {feed._messages}  latest: {feed.latest}  last_error: {feed._last_error}")
     except Exception as exc:
         print(f"  ERROR {type(exc).__name__}: {exc}")
 
@@ -64,7 +66,7 @@ async def check_ws(settings: Settings, mode: int, seconds: float = 10.0) -> None
 async def main() -> None:
     settings = Settings()
     await check_gamma(settings)
-    for mode in range(4):
+    for mode in range(2):
         await check_ws(settings, mode)
 
 
