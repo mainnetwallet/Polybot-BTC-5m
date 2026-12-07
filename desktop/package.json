@@ -1,0 +1,25 @@
+{
+  "name": "polybot-desktop",
+  "version": "1.0.0",
+  "description": "Always-on-top one-tap buy window for Polybot-BTC-5m (same layout as the phone app)",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "mock": "node dev/mock-server.js",
+    "dist": "electron-builder --win portable"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.mainnetwallet.polybot.desktop",
+    "productName": "Polybot One-tap",
+    "files": ["main.js", "preload.js", "bot-client.js", "renderer/**", "package.json"],
+    "win": { "target": "portable" }
+  }
+}

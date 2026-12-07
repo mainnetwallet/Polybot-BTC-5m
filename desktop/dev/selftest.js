@@ -1,0 +1,84 @@
+'use strict';
+// node dev/selftest.js : starts the mock bot and checks the client (feed, tap-buy, auth failure, retry on a stale socket)
+const { spawn } = require('child_process');
+const assert = require('assert');
+const { BotClient, normalizeBase, mergeTick, slim } = require('../bot-client');
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms = 5000) => {
+  const t = Date.now();
+  while (Date.now() - t < ms) {
+    if (fn()) return;
+    await sleep(25);
+  }
+  throw new Error('timeout waiting for condition: ' + fn);
+};
+
+(async () => {
+  assert.strictEqual(normalizeBase('8000'), 'http://127.0.0.1:8000');
+  assert.strictEqual(normalizeBase('192.168.1.20:8000/'), 'http://192.168.1.20:8000');
+  assert.strictEqual(normalizeBase('abc.trycloudflare.com'), 'https://abc.trycloudflare.com');
+  const merged = mergeTick(
+    { books: { up: 1 }, strategy: { a: 1, up_ask: 0.5 }, market: { remaining_seconds: 100 } },
+    { books: { up: 2 }, remaining_seconds: 99, strategy: { up_ask: 0.6 } },
+  );
+  assert.deepStrictEqual([merged.books.up, merged.strategy.up_ask, merged.strategy.a, merged.market.remaining_seconds], [2, 0.6, 1, 99]);
+  assert.strictEqual(slim(null), null);
+
+  const mock = spawn('node', ['dev/mock-server.js'], { env: Object.assign({}, process.env, { PORT: '18765', MOCK_TOKEN: 'secret' }), stdio: ['ignore', 'pipe', 'inherit'] });
+  let mockOut = '';
+  mock.stdout.on('data', (d) => (mockOut += d));
+  try {
+    await until(() => mockOut.includes('mock bot on'));
+
+    // wrong token -> auth state, no endless retry
+    const bad = new BotClient(() => ({ url: 'http://127.0.0.1:18765', token: 'nope' }));
+    bad.start();
+    await until(() => bad.feed === 'auth');
+    bad.stop();
+    console.log('ok  wrong token -> auth');
+
+    // right token -> live feed + slim state + ticks
+    const c = new BotClient(() => ({ url: 'http://127.0.0.1:18765', token: 'secret' }));
+    let states = 0;
+    let lastState = null;
+    let ticks = 0;
+    c.on('state', (s) => ((states += 1), (lastState = s)));
+    c.on('ticks', (t) => (ticks = t.length));
+    c.start();
+    await until(() => c.feed === 'live' && states >= 3 && ticks > 0);
+    assert.ok(lastState.market.market_id.startsWith('mock-'));
+    assert.ok(lastState.books.up.best_ask > 0 && lastState.btc.price > 0);
+    assert.ok(!('positions' in lastState), 'state is slimmed');
+    console.log(`ok  live feed: ${states} frames, ${ticks} history ticks`);
+
+    // tap buy: one request, second tap inside a second ignored
+    const [r1, r2] = await Promise.all([c.tapBuy({ side: 'UP', amount: 1, minAsk: 0.4 }), c.tapBuy({ side: 'UP', amount: 1, minAsk: 0.4 })]);
+    assert.ok(r1.ok && r1.fill && r1.fill.filled_size > 0, JSON.stringify(r1));
+    assert.strictEqual(r2.error, 'ignored');
+    console.log('ok  tap-buy filled', r1.fill.filled_size.toFixed(2), 'shares; double tap ignored');
+    assert.ok((mockOut.match(/tap-buy/g) || []).length === 1, 'exactly one buy reached the bot');
+    await sleep(1100);
+    const r3 = await c.tapBuy({ side: 'UP', amount: 1, minAsk: 0.99 });
+    assert.ok(!r3.ok && /lowest share price/.test(r3.error), JSON.stringify(r3));
+    console.log('ok  server refusal is passed on:', r3.error);
+
+    // keep-alive survives idle > uvicorn timeout? (mock has no timeout; just check warm requests work)
+    await sleep(3500);
+    const r4 = await c.request('GET', '/api/state');
+    assert.ok(r4.market);
+    console.log('ok  warm request after idle');
+
+    // bot goes away -> reconnecting/offline, comes back is covered by backoff; just check state flips
+    mock.kill();
+    await until(() => c.feed === 'reconnecting' || c.feed === 'offline', 8000);
+    console.log('ok  bot gone ->', c.feed);
+    c.stop();
+    console.log('ALL OK');
+    process.exit(0);
+  } catch (e) {
+    console.error('FAILED', e);
+    mock.kill();
+    process.exit(1);
+  }
+})();

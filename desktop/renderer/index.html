@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:">
+<title>Polybot One-tap</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="shell">
+  <div id="titlebar">
+    <span id="conn" class="conn" title="Connection to the bot"><i class="dot"></i><b id="connText">connecting</b></span>
+    <span id="grip"></span>
+    <button id="btnPin" class="tbtn on" title="Always on top" aria-label="Always on top">
+      <svg viewBox="0 0 24 24"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>
+    </button>
+    <button id="btnMin" class="tbtn" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <button id="btnClose" class="tbtn close" title="Close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+
+  <main id="app">
+    <!-- hero: countdown, BTC price, gap, chart, account numbers -->
+    <section id="hero" class="card hero">
+      <div class="top">
+        <div class="ring" id="ring" hidden>
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="track" cx="50" cy="50" r="46.5"></circle>
+            <circle class="arc" id="ringArc" cx="50" cy="50" r="46.5"></circle>
+          </svg>
+          <div class="ringtxt">
+            <span class="rl" id="ringLabel">WAITING</span>
+            <span class="rn mono" id="ringNum">0</span>
+            <span class="rs">SEC LEFT</span>
+          </div>
+        </div>
+        <div class="row1">
+          <span class="label grow" id="closesLabel">Waiting for the next window</span>
+          <span class="pill" id="settlePill" hidden></span>
+          <span class="pill" id="stagePill" hidden></span>
+        </div>
+        <div class="row2">
+          <div class="clock mono" id="clock">--:--</div>
+          <div class="btc">
+            <span class="label">BTC</span>
+            <span class="btcprice mono" id="btcPrice">—</span>
+            <span class="feed"><i class="dot" id="feedDot"></i><span class="mono" id="feedText">off</span></span>
+          </div>
+        </div>
+      </div>
+      <div class="bar"><div id="barFill"></div></div>
+      <div class="gaprow" id="gaprow">
+        <span class="pill" id="gapPill" hidden></span>
+        <span class="mono small muted ellipsis" id="beat"></span>
+      </div>
+      <div class="err ellipsis" id="btcErr" hidden></div>
+      <canvas id="spark" height="18"></canvas>
+      <div class="stats">
+        <div class="stat w125"><span class="tl">BALANCE</span><span class="sv mono" id="sBal">—</span></div>
+        <div class="stat w11"><span class="tl">DAILY</span><span class="sv mono" id="sDay">—</span></div>
+        <div class="stat w11"><span class="tl">REALIZED</span><span class="sv mono" id="sReal">—</span></div>
+        <div class="stat w11"><span class="tl">UNREAL.</span><span class="sv mono" id="sUnreal">—</span></div>
+        <div class="stat w075"><span class="tl">TRADES</span><span class="sv mono" id="sTrades">—</span></div>
+      </div>
+    </section>
+
+    <!-- one-tap buy -->
+    <section id="tap" class="card tap">
+      <div class="taphead" id="tapHead">
+        <span class="label grow">One-tap buy</span>
+        <button class="onoff" id="onoff">OFF</button>
+        <span class="mono small" id="bal">—</span>
+        <button class="icon" id="gear" title="Settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.59-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.59.22L2.74 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.26.42.5.42h3.84c.24 0 .45-.18.5-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
+        </button>
+        <svg class="chev" id="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+      </div>
+      <div id="tapBody">
+        <div class="side" data-side="UP">
+          <div class="tile" data-tile="UP">
+            <div class="tl1"><b class="mono sname">UP</b><span class="grow"></span><span class="mono bid">bid —</span></div>
+            <div class="tl2"><span class="flash"><span class="mono ask">—</span></span><span class="grow"></span><span class="armed" hidden>ARMED</span></div>
+          </div>
+          <button class="buy" data-side="UP" data-i="0"><b class="mono amt">$1</b><span class="mono win">win —</span></button>
+          <button class="buy" data-side="UP" data-i="1"><b class="mono amt">$2</b><span class="mono win">win —</span></button>
+          <button class="buy" data-side="UP" data-i="2"><b class="mono amt">$5</b><span class="mono win">win —</span></button>
+        </div>
+        <div class="side" data-side="DOWN">
+          <div class="tile" data-tile="DOWN">
+            <div class="tl1"><b class="mono sname">DOWN</b><span class="grow"></span><span class="mono bid">bid —</span></div>
+            <div class="tl2"><span class="flash"><span class="mono ask">—</span></span><span class="grow"></span><span class="armed" hidden>ARMED</span></div>
+          </div>
+          <button class="buy" data-side="DOWN" data-i="0"><b class="mono amt">$1</b><span class="mono win">win —</span></button>
+          <button class="buy" data-side="DOWN" data-i="1"><b class="mono amt">$2</b><span class="mono win">win —</span></button>
+          <button class="buy" data-side="DOWN" data-i="2"><b class="mono amt">$5</b><span class="mono win">win —</span></button>
+        </div>
+        <div class="blocked" id="blocked" hidden></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toast" hidden></div>
+
+<div id="dlgBack" class="dlgback" hidden>
+  <div class="dlg" id="dlg" role="dialog" aria-label="Settings">
+    <h2>One-tap buy settings</h2>
+    <div class="dlgrow">
+      <div class="grow">
+        <div class="dt" id="dOnTitle">One-tap buy: OFF</div>
+        <div class="dh" id="dOnHint">Buttons are locked, a stray tap cannot buy.</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="dOn"><span></span></label>
+    </div>
+    <div class="dlgcol">
+      <div class="dl">Buy amounts (USDC)</div>
+      <div class="inputs3">
+        <label class="field pre"><i>$</i><input id="dA0" inputmode="decimal" autocomplete="off"></label>
+        <label class="field pre"><i>$</i><input id="dA1" inputmode="decimal" autocomplete="off"></label>
+        <label class="field pre"><i>$</i><input id="dA2" inputmode="decimal" autocomplete="off"></label>
+      </div>
+      <div class="dh" id="dRange"></div>
+    </div>
+    <div class="dlgcol">
+      <div class="dl">Lowest share price</div>
+      <label class="field suf w140"><input id="dMin" inputmode="decimal" autocomplete="off"><i>¢</i></label>
+      <div class="dh">The buttons of a side priced under this stay off (0 to 99, 0 = no minimum). Default 40.</div>
+    </div>
+    <div class="dlgcol">
+      <div class="dl">Bot connection</div>
+      <label class="field"><input id="dUrl" placeholder="http://127.0.0.1:8000" autocomplete="off" spellcheck="false"></label>
+      <label class="field"><input id="dToken" type="password" placeholder="API token (API_TOKEN in .env)" autocomplete="off" spellcheck="false"></label>
+      <div class="dh" id="dTokenHint">Same address and token as the phone app. Run on the PC that runs the bot and this finds it by itself.</div>
+    </div>
+    <div class="dlgrow">
+      <div class="grow">
+        <div class="dt">Always on top</div>
+        <div class="dh">Stays above every other window.</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="dTop"><span></span></label>
+    </div>
+    <div class="dlgrow">
+      <div class="grow">
+        <div class="dt">Window size</div>
+        <div class="dh" id="dZoomHint">100%</div>
+      </div>
+      <input type="range" id="dZoom" min="70" max="200" step="10">
+    </div>
+    <div class="dlgerr" id="dErr" hidden></div>
+    <div class="dlgbtns">
+      <button class="tbn" id="dCancel">Cancel</button>
+      <button class="tbn" id="dSave">Save</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
