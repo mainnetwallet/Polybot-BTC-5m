@@ -47,11 +47,17 @@ function edgeText(edge: number | null | undefined): string {
   return `${c > 0 ? "+" : ""}${c}¢`;
 }
 
+/** "Strong Down", "Lean Up" or, under 65%, "Slight Down": the line always names the side it expects to win (the % follows it). */
+function hintHeadline(hint: DirectionHint): string {
+  const side = hint.lean === "UP" ? "Up" : "Down";
+  const word = hint.strength === "strong" ? "Strong " : hint.strength === "toss-up" ? "Slight " : "Lean ";
+  return `${word}${side}`;
+}
+
 /**
  * The direction hint line: which way the round leans (gap to the price to beat, time left, volatility) and the
- * edge (win chance minus ask minus taker fee). The edge shown is the lean side's, unless the other side is the
- * better value (the likelier side is often the expensive one): then the line names that side. It is a hint,
- * never a prediction, and it does not touch any buy.
+ * edge (win chance minus ask minus taker fee) of that same side. When the other side is the cheaper one the
+ * tooltip says so; the line itself never switches sides. It is a hint, never a prediction, and it does not touch any buy.
  */
 function HintLine({ hint }: { hint: DirectionHint | undefined }) {
   if (!hint || !hint.available || !hint.lean) {
@@ -61,11 +67,10 @@ function HintLine({ hint }: { hint: DirectionHint | undefined }) {
       </div>
     );
   }
-  const leanEdge = hint.lean === "UP" ? hint.edge_up : hint.edge_down;
+  // the edge of the side the headline names, so the line never says one side and prices the other
+  const edge = hint.lean === "UP" ? hint.edge_up : hint.edge_down;
   const valueSide =
     hint.best_side && hint.best_side !== hint.lean && isNum(hint.best_edge) && hint.best_edge > 0 ? hint.best_side : null;
-  const edge = valueSide ? hint.best_edge : leanEdge;
-  const edgeLabel = `edge ${valueSide ? `${valueSide === "UP" ? "Up" : "Down"} ` : ""}${edgeText(edge)}`;
   const tone = hint.strength === "toss-up" ? "is-flat" : hint.lean === "UP" ? "is-up" : "is-down";
   const gap = isNum(hint.gap) ? `${hint.gap >= 0 ? "+" : "-"}$${Math.abs(hint.gap).toFixed(0)}` : "—";
   return (
@@ -74,13 +79,16 @@ function HintLine({ hint }: { hint: DirectionHint | undefined }) {
       title={
         `Hint only, not a prediction. BTC is ${gap} from the price to beat with ${Math.round(hint.seconds_left ?? 0)} s left ` +
         `(Up ${pct(hint.p_up)} / Down ${pct(hint.p_down)}). Edge = win chance minus the ask minus the taker fee, before slippage ` +
-        `(Up ${edgeText(hint.edge_up)}, Down ${edgeText(hint.edge_down)}).`
+        `(Up ${edgeText(hint.edge_up)}, Down ${edgeText(hint.edge_down)}).` +
+        (valueSide
+          ? ` The market prices ${valueSide === "UP" ? "Up" : "Down"} lower than this hint does (${edgeText(hint.best_edge)}): that is a price difference, not a call that it wins.`
+          : "")
       }
     >
-      <span className="tap-hint-lean">{hint.strength === "toss-up" ? "Toss-up" : `Lean ${hint.lean === "UP" ? "Up" : "Down"}`}</span>
+      <span className="tap-hint-lean">{hintHeadline(hint)}</span>
       <b>{pct(hint.p_lean)}</b>
       <span className="tap-hint-gap">gap {gap}</span>
-      <span className={cx("tap-hint-edge", isNum(edge) && (edge > 0.02 ? "is-pos" : edge < 0 ? "is-neg" : undefined))}>{edgeLabel}</span>
+      <span className={cx("tap-hint-edge", isNum(edge) && (edge > 0.02 ? "is-pos" : edge < 0 ? "is-neg" : undefined))}>edge {edgeText(edge)}</span>
     </div>
   );
 }
