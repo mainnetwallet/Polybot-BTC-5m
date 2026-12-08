@@ -271,6 +271,30 @@ data class BtcState(
     @SerialName("last_error") val lastError: String? = null,
 )
 
+/**
+ * One-tap direction hint (backend app/strategy/hint.py): which way the round leans, from the gap to the price
+ * to beat, the time left and recent volatility. A hint, not a prediction; it never blocks or triggers a buy.
+ */
+@Serializable
+data class DirectionHint(
+    val available: Boolean = false,
+    /** why there is no hint yet (when [available] is false) */
+    val reason: String? = null,
+    /** "UP" or "DOWN" */
+    val lean: String? = null,
+    /** "strong", "lean" or "toss-up" */
+    val strength: String? = null,
+    @SerialName("p_up") val pUp: Double? = null,
+    @SerialName("p_down") val pDown: Double? = null,
+    @SerialName("p_lean") val pLean: Double? = null,
+    val gap: Double? = null,
+    val sigma: Double? = null,
+    @SerialName("seconds_left") val secondsLeft: Double? = null,
+    /** P(side wins) minus that side's ask; fees and slippage are not included */
+    @SerialName("edge_up") val edgeUp: Double? = null,
+    @SerialName("edge_down") val edgeDown: Double? = null,
+)
+
 @Serializable
 data class MarketDataState(
     val connected: Boolean = false,
@@ -378,6 +402,8 @@ data class Snapshot(
     @SerialName("last_order") val lastOrder: LastOrder? = null,
     @SerialName("market_data") val marketData: MarketDataState = MarketDataState(),
     val btc: BtcState? = null,
+    /** null on an older backend that has no direction hint */
+    val hint: DirectionHint? = null,
     @SerialName("buy_guard") val buyGuard: BuyGuardState? = null,
     val live: LiveReadiness = LiveReadiness(),
     val config: Map<String, JsonElement> = emptyMap(),
@@ -390,6 +416,7 @@ data class Tick(
     @SerialName("remaining_seconds") val remainingSeconds: Double? = null,
     val books: Books = Books(),
     val strategy: StrategyTick? = null,
+    val hint: DirectionHint? = null,
 )
 
 @Serializable

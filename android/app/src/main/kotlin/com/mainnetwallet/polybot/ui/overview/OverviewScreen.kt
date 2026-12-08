@@ -124,6 +124,7 @@ fun OverviewScreen(modifier: Modifier = Modifier) {
                     down = snap.books.down,
                     upArmed = snap.strategy.upArmed,
                     downArmed = snap.strategy.downArmed,
+                    hint = snap.hint,
                     balance = snap.account.balance,
                     amounts = prefs?.tapAmounts ?: DEFAULT_TAP_AMOUNTS,
                     limits = snap.tap,

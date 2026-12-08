@@ -3,6 +3,7 @@ package com.mainnetwallet.polybot.domain
 import com.mainnetwallet.polybot.Fixtures
 import com.mainnetwallet.polybot.core.AppJson
 import com.mainnetwallet.polybot.data.model.Books
+import com.mainnetwallet.polybot.data.model.DirectionHint
 import com.mainnetwallet.polybot.data.model.Snapshot
 import com.mainnetwallet.polybot.data.model.StrategyTick
 import com.mainnetwallet.polybot.data.model.Tick
@@ -72,5 +73,14 @@ class MergeTest {
         val idle = AppJson.decodeFromString(Snapshot.serializer(), Fixtures.text("state_idle.json"))
         val merged = idle.mergeTick(tick.copy(books = Books()))
         assertNull(merged.market)
+    }
+
+    @Test fun hintFollowsTheTickAndSurvivesATickWithoutOne() {
+        val hint = DirectionHint(available = true, lean = "UP", strength = "lean", pLean = 0.7)
+        val withHint = snapshot.mergeTick(tick.copy(hint = hint))
+        assertEquals(hint, withHint.hint)
+        // a tick without a hint (older backend, or a failed hint) keeps the last one
+        assertEquals(hint, withHint.mergeTick(tick.copy(hint = null)).hint)
+        assertNull(snapshot.mergeTick(tick.copy(hint = null)).hint)
     }
 }

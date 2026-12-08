@@ -11,6 +11,8 @@ fun Snapshot.mergeTick(tick: Tick): Snapshot {
     val st = tick.strategy
     return copy(
         books = tick.books,
+        // a tick without a hint keeps the last one (an older backend never sends one)
+        hint = tick.hint ?: hint,
         strategy = if (st == null) {
             strategy
         } else {
