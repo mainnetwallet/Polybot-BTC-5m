@@ -302,12 +302,13 @@ function renderHint() {
   }
   const flat = h.strength === 'toss-up';
   if (!flat) el.classList.add(h.lean === 'UP' ? 'up' : 'down');
-  // the lean side's edge, unless the other side is the better value (the likelier side is often the dear one)
+  // the edge of the side the headline names, so the line never says one side and prices the other
+  const edge = h.lean === 'UP' ? h.edge_up : h.edge_down;
   const valueSide = h.best_side && h.best_side !== h.lean && ok(h.best_edge) && h.best_edge > 0 ? h.best_side : null;
-  const edge = valueSide ? h.best_edge : h.lean === 'UP' ? h.edge_up : h.edge_down;
   const c = ok(edge) ? Math.round(edge * 100) : null;
   const gap = ok(h.gap) ? (h.gap >= 0 ? '+' : '-') + '$' + Math.abs(h.gap).toFixed(0) : '—';
-  el.title = 'Hint only, not a prediction. Up ' + Math.round((h.p_up || 0) * 100) + '% / Down ' + Math.round((h.p_down || 0) * 100) + '%. Edge = win chance minus the ask minus the taker fee, before slippage.';
+  el.title = 'Hint only, not a prediction. Up ' + Math.round((h.p_up || 0) * 100) + '% / Down ' + Math.round((h.p_down || 0) * 100) + '%. Edge = win chance minus the ask minus the taker fee, before slippage.' +
+    (valueSide ? ' The market prices ' + (valueSide === 'UP' ? 'Up' : 'Down') + ' lower than this hint does (' + Math.round(h.best_edge * 100) + '¢): a price difference, not a call that it wins.' : '');
   el.innerHTML = '';
   const add = (tag, cls, text) => {
     const n = document.createElement(tag);
@@ -316,10 +317,10 @@ function renderHint() {
     el.appendChild(n);
     return n;
   };
-  add('span', 'hl', flat ? 'Toss-up' : 'Lean ' + (h.lean === 'UP' ? 'Up' : 'Down'));
+  add('span', 'hl', (h.strength === 'strong' ? 'Strong ' : flat ? 'Slight ' : 'Lean ') + (h.lean === 'UP' ? 'Up' : 'Down'));
   add('b', '', Math.round((h.p_lean || 0) * 100) + '%');
   add('span', 'hg', 'gap ' + gap);
-  add('span', 'he' + (c !== null && c > 2 ? ' pos' : c !== null && c < 0 ? ' neg' : ''), 'edge ' + (valueSide ? (valueSide === 'UP' ? 'Up ' : 'Down ') : '') + (c === null ? '—' : (c > 0 ? '+' : '') + c + '¢'));
+  add('span', 'he' + (c !== null && c > 2 ? ' pos' : c !== null && c < 0 ? ' neg' : ''), 'edge ' + (c === null ? '—' : (c > 0 ? '+' : '') + c + '¢'));
 }
 
 function renderTap() {

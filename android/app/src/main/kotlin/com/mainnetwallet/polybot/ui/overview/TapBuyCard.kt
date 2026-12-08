@@ -103,35 +103,22 @@ internal fun hintGapText(gap: Double?): String {
     return (if (gap >= 0.0) "+" else "-") + "$" + Math.round(Math.abs(gap))
 }
 
-/** The hint's headline: "Lean UP 72%", "Lean DOWN 88%" or "Toss-up 54%". */
+/**
+ * The hint's headline: "Strong DOWN 91%", "Lean UP 72%" or, under 65%, "Slight DOWN 64%". It always names the side
+ * the hint expects to win (never just "toss-up"), and the weaker the call the weaker the word.
+ */
 internal fun hintHeadline(hint: DirectionHint): String {
     val lean = hint.lean ?: return ""
-    val label = if (hint.strength == "toss-up") "Toss-up" else "Lean " + lean
-    return label + " " + hintPct(hint.pLean)
+    val word = when (hint.strength) {
+        "strong" -> "Strong"
+        "toss-up" -> "Slight"
+        else -> "Lean"
+    }
+    return word + " " + lean + " " + hintPct(hint.pLean)
 }
 
-/** The edge of the side the hint leans to (null when the ask of that side is unknown). */
+/** The edge of the side the headline names (null when the ask of that side is unknown). */
 internal fun hintLeanEdge(hint: DirectionHint): Double? = if (hint.lean == "UP") hint.edgeUp else hint.edgeDown
-
-/**
- * The side that is the better value when it is not the side the round leans to (the likelier side is often the
- * expensive one), else null. Only a positive edge counts.
- */
-internal fun hintValueSide(hint: DirectionHint): String? {
-    val side = hint.bestSide ?: return null
-    val edge = hint.bestEdge ?: return null
-    return if (side != hint.lean && !edge.isNaN() && edge > 0.0) side else null
-}
-
-/** The edge shown on the line: the value side's when there is one, else the lean side's. */
-internal fun hintShownEdge(hint: DirectionHint): Double? =
-    if (hintValueSide(hint) != null) hint.bestEdge else hintLeanEdge(hint)
-
-/** "edge +4\u00A2" for the lean side, "edge DOWN +13\u00A2" when the other side is the better value. */
-internal fun hintEdgeLabel(hint: DirectionHint): String {
-    val side = hintValueSide(hint)
-    return "edge " + (if (side != null) "$side " else "") + hintEdgeText(hintShownEdge(hint))
-}
 
 /**
  * The direction hint line above the one-tap rows: which way the round leans, the gap to the price to beat and the
@@ -160,7 +147,7 @@ private fun TapHintLine(hint: DirectionHint) {
     val flat = hint.strength == "toss-up"
     val tone = if (flat) scheme.onSurfaceVariant else if (hint.lean == "UP") c.up else c.down
     val container = if (flat) scheme.surfaceContainerHighest.copy(alpha = 0.5f) else if (hint.lean == "UP") c.upContainer else c.downContainer
-    val edge = hintShownEdge(hint)
+    val edge = hintLeanEdge(hint)
     val edgeTone = when {
         edge == null -> scheme.onSurfaceVariant
         edge > 0.02 -> c.up
@@ -190,7 +177,7 @@ private fun TapHintLine(hint: DirectionHint) {
             modifier = Modifier.weight(1f),
         )
         Text(
-            hintEdgeLabel(hint),
+            "edge " + hintEdgeText(edge),
             style = Mono.small.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
             color = edgeTone,
             maxLines = 1,

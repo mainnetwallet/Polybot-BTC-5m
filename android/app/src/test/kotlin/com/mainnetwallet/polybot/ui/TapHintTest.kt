@@ -2,14 +2,11 @@ package com.mainnetwallet.polybot.ui
 
 import com.mainnetwallet.polybot.core.AppJson
 import com.mainnetwallet.polybot.data.model.DirectionHint
-import com.mainnetwallet.polybot.ui.overview.hintEdgeLabel
 import com.mainnetwallet.polybot.ui.overview.hintEdgeText
 import com.mainnetwallet.polybot.ui.overview.hintGapText
 import com.mainnetwallet.polybot.ui.overview.hintHeadline
 import com.mainnetwallet.polybot.ui.overview.hintLeanEdge
 import com.mainnetwallet.polybot.ui.overview.hintPct
-import com.mainnetwallet.polybot.ui.overview.hintShownEdge
-import com.mainnetwallet.polybot.ui.overview.hintValueSide
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -22,10 +19,13 @@ class TapHintTest {
         gap = 38.4, secondsLeft = 40.0, edgeUp = 0.043, edgeDown = -0.1, bestSide = "UP", bestEdge = 0.043,
     )
 
-    @Test fun headlineShowsLeanAndPercent() {
+    @Test fun headlineAlwaysNamesTheSideAndItsPercent() {
         assertEquals("Lean UP 72%", hintHeadline(up))
-        assertEquals("Lean DOWN 88%", hintHeadline(up.copy(lean = "DOWN", pLean = 0.88)))
-        assertEquals("Toss-up 54%", hintHeadline(up.copy(strength = "toss-up", pLean = 0.54)))
+        assertEquals("Lean DOWN 70%", hintHeadline(up.copy(lean = "DOWN", pLean = 0.70)))
+        assertEquals("Strong DOWN 91%", hintHeadline(up.copy(lean = "DOWN", strength = "strong", pLean = 0.91)))
+        // under 65% it is a weak call, but still a call: never just "toss-up"
+        assertEquals("Slight DOWN 64%", hintHeadline(up.copy(lean = "DOWN", strength = "toss-up", pLean = 0.64)))
+        assertEquals("Slight UP 54%", hintHeadline(up.copy(strength = "toss-up", pLean = 0.54)))
     }
 
     @Test fun edgeIsInSignedCents() {
@@ -50,22 +50,6 @@ class TapHintTest {
         assertEquals(0.043, hintLeanEdge(up)!!, 1e-9)
         assertEquals(-0.1, hintLeanEdge(up.copy(lean = "DOWN"))!!, 1e-9)
         assertNull(hintLeanEdge(up.copy(edgeUp = null)))
-    }
-
-    @Test fun edgeLabelNamesTheOtherSideOnlyWhenItIsTheBetterValue() {
-        assertEquals("edge +4\u00A2", hintEdgeLabel(up))
-        assertNull(hintValueSide(up))
-        // leans UP but the cheap DOWN is the value
-        val down = up.copy(edgeUp = -0.15, edgeDown = 0.13, bestSide = "DOWN", bestEdge = 0.13)
-        assertEquals("DOWN", hintValueSide(down))
-        assertEquals(0.13, hintShownEdge(down)!!, 1e-9)
-        assertEquals("edge DOWN +13\u00A2", hintEdgeLabel(down))
-        // the other side is better but still negative: no value side, the lean side's edge stays
-        val bad = up.copy(edgeUp = -0.2, edgeDown = -0.05, bestSide = "DOWN", bestEdge = -0.05)
-        assertNull(hintValueSide(bad))
-        assertEquals("edge -20\u00A2", hintEdgeLabel(bad))
-        // an older backend sends no best side
-        assertNull(hintValueSide(up.copy(bestSide = null, bestEdge = null)))
     }
 
     @Test fun backendPayloadParses() {
