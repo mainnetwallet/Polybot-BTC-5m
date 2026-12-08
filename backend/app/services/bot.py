@@ -49,6 +49,10 @@ from app.strategy.types import StrategyEvaluation
 
 logger = logging.getLogger(__name__)
 
+# seconds left at which the direction hint is written to the calibration log (one line per round and checkpoint)
+HINT_CHECKPOINTS = (120, 60, 30, 15)
+HINT_LOG_HEADER = "market_id,checkpoint,seconds_left,p_up,gap,sigma,up_ask,down_ask,edge_up,edge_down\n"
+
 
 RESET_SERVER_PHRASE = "RESET ALL"
 BUYS_STATE_KEY = "buys_state"  # bot_settings row holding the persisted buy on/off switch
@@ -146,6 +150,8 @@ class TradingBot:
         self._last_price_persist_ms: dict[str, int] = {}
         self._tasks: list[asyncio.Task] = []
         self._background_tasks: set[asyncio.Task] = set()
+        # market_id -> hint checkpoints (seconds left) already written to the calibration log
+        self._hint_logged: dict[str, set[int]] = {}
         self._shutdown = False
         self._market_finalized: set[str] = set()
         self._last_marks: dict[tuple[str, str], float] = {}
@@ -1075,17 +1081,62 @@ class TradingBot:
             price, beat, issue = self.btc.gap_inputs(market)
             if price is None or beat is None:
                 return {"available": False, "reason": issue or "waiting for the BTC price"}
-            return direction_hint(
+            up_ask = up_book.best_ask if up_book else None
+            down_ask = down_book.best_ask if down_book else None
+            hint = direction_hint(
                 price,
                 beat,
                 market.remaining_seconds(),
                 self.btc.volatility(),
-                up_book.best_ask if up_book else None,
-                down_book.best_ask if down_book else None,
+                up_ask,
+                down_ask,
+                fee_rate=self.settings.paper_fee_rate,
+                fee_exponent=self.settings.paper_fee_exponent,
             )
+            self._log_hint_checkpoint(market, hint, up_ask, down_ask)
+            return hint
         except Exception as exc:  # pragma: no cover - defensive, the hint must never break a frame
             logger.debug("direction hint failed: %s", exc)
             return {"available": False, "reason": "hint error"}
+
+    def _log_hint_checkpoint(self, market, hint: dict, up_ask, down_ask) -> None:
+        """Append the hint to the calibration log the first time a round passes 120/60/30/15 s left.
+
+        A checkpoint is only written within 10 s of crossing it, so a bot started late in a round does not log
+        a stale 120 s line. Never raises: the log is a diagnostic, not part of trading.
+        """
+        path = (self.settings.hint_log_file or "").strip()
+        if not path or not hint.get("available"):
+            return
+        left = float(hint["seconds_left"])
+        done = self._hint_logged.setdefault(market.market_id, set())
+        due = [cp for cp in HINT_CHECKPOINTS if cp - 10 < left <= cp and cp not in done]
+        if not due:
+            return
+        if len(self._hint_logged) > 16:
+            self._hint_logged.pop(next(iter(self._hint_logged)))
+        done.update(due)
+
+        def num(value, digits: int) -> str:
+            return "" if value is None else str(round(value, digits))
+
+        lines = "".join(
+            f"{market.market_id},{cp},{left:.1f},{hint['p_up']},{hint['gap']},{hint['sigma']},"
+            f"{num(up_ask, 4)},{num(down_ask, 4)},{num(hint['edge_up'], 4)},{num(hint['edge_down'], 4)}\n"
+            for cp in due
+        )
+        try:
+            from pathlib import Path
+
+            target = Path(path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            fresh = not target.exists() or target.stat().st_size == 0
+            with target.open("a", encoding="utf-8") as handle:
+                if fresh:
+                    handle.write(HINT_LOG_HEADER)
+                handle.write(lines)
+        except OSError as exc:
+            logger.debug("hint checkpoint not logged: %s", exc)
 
     async def _send_tick(self) -> None:
         self._tick_pending = False

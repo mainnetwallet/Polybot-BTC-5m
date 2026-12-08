@@ -290,9 +290,12 @@ data class DirectionHint(
     val gap: Double? = null,
     val sigma: Double? = null,
     @SerialName("seconds_left") val secondsLeft: Double? = null,
-    /** P(side wins) minus that side's ask; fees and slippage are not included */
+    /** P(side wins) minus that side's ask minus the taker fee; slippage is not included */
     @SerialName("edge_up") val edgeUp: Double? = null,
     @SerialName("edge_down") val edgeDown: Double? = null,
+    /** "UP" / "DOWN": the side with the highest edge, not always the side the round leans to */
+    @SerialName("best_side") val bestSide: String? = null,
+    @SerialName("best_edge") val bestEdge: Double? = null,
 )
 
 @Serializable

@@ -49,7 +49,9 @@ function edgeText(edge: number | null | undefined): string {
 
 /**
  * The direction hint line: which way the round leans (gap to the price to beat, time left, volatility) and the
- * edge of that side (its win chance minus its ask). It is a hint, never a prediction, and it does not touch any buy.
+ * edge (win chance minus ask minus taker fee). The edge shown is the lean side's, unless the other side is the
+ * better value (the likelier side is often the expensive one): then the line names that side. It is a hint,
+ * never a prediction, and it does not touch any buy.
  */
 function HintLine({ hint }: { hint: DirectionHint | undefined }) {
   if (!hint || !hint.available || !hint.lean) {
@@ -59,7 +61,11 @@ function HintLine({ hint }: { hint: DirectionHint | undefined }) {
       </div>
     );
   }
-  const edge = hint.lean === "UP" ? hint.edge_up : hint.edge_down;
+  const leanEdge = hint.lean === "UP" ? hint.edge_up : hint.edge_down;
+  const valueSide =
+    hint.best_side && hint.best_side !== hint.lean && isNum(hint.best_edge) && hint.best_edge > 0 ? hint.best_side : null;
+  const edge = valueSide ? hint.best_edge : leanEdge;
+  const edgeLabel = `edge ${valueSide ? `${valueSide === "UP" ? "Up" : "Down"} ` : ""}${edgeText(edge)}`;
   const tone = hint.strength === "toss-up" ? "is-flat" : hint.lean === "UP" ? "is-up" : "is-down";
   const gap = isNum(hint.gap) ? `${hint.gap >= 0 ? "+" : "-"}$${Math.abs(hint.gap).toFixed(0)}` : "—";
   return (
@@ -67,14 +73,14 @@ function HintLine({ hint }: { hint: DirectionHint | undefined }) {
       className={cx("tap-hint", tone)}
       title={
         `Hint only, not a prediction. BTC is ${gap} from the price to beat with ${Math.round(hint.seconds_left ?? 0)} s left ` +
-        `(Up ${pct(hint.p_up)} / Down ${pct(hint.p_down)}). Edge = win chance minus the ask, before fees and slippage ` +
+        `(Up ${pct(hint.p_up)} / Down ${pct(hint.p_down)}). Edge = win chance minus the ask minus the taker fee, before slippage ` +
         `(Up ${edgeText(hint.edge_up)}, Down ${edgeText(hint.edge_down)}).`
       }
     >
       <span className="tap-hint-lean">{hint.strength === "toss-up" ? "Toss-up" : `Lean ${hint.lean === "UP" ? "Up" : "Down"}`}</span>
       <b>{pct(hint.p_lean)}</b>
       <span className="tap-hint-gap">gap {gap}</span>
-      <span className={cx("tap-hint-edge", isNum(edge) && (edge > 0.02 ? "is-pos" : edge < 0 ? "is-neg" : undefined))}>edge {edgeText(edge)}</span>
+      <span className={cx("tap-hint-edge", isNum(edge) && (edge > 0.02 ? "is-pos" : edge < 0 ? "is-neg" : undefined))}>{edgeLabel}</span>
     </div>
   );
 }

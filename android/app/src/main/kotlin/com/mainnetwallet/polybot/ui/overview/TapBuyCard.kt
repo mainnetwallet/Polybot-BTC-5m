@@ -114,8 +114,28 @@ internal fun hintHeadline(hint: DirectionHint): String {
 internal fun hintLeanEdge(hint: DirectionHint): Double? = if (hint.lean == "UP") hint.edgeUp else hint.edgeDown
 
 /**
+ * The side that is the better value when it is not the side the round leans to (the likelier side is often the
+ * expensive one), else null. Only a positive edge counts.
+ */
+internal fun hintValueSide(hint: DirectionHint): String? {
+    val side = hint.bestSide ?: return null
+    val edge = hint.bestEdge ?: return null
+    return if (side != hint.lean && !edge.isNaN() && edge > 0.0) side else null
+}
+
+/** The edge shown on the line: the value side's when there is one, else the lean side's. */
+internal fun hintShownEdge(hint: DirectionHint): Double? =
+    if (hintValueSide(hint) != null) hint.bestEdge else hintLeanEdge(hint)
+
+/** "edge +4\u00A2" for the lean side, "edge DOWN +13\u00A2" when the other side is the better value. */
+internal fun hintEdgeLabel(hint: DirectionHint): String {
+    val side = hintValueSide(hint)
+    return "edge " + (if (side != null) "$side " else "") + hintEdgeText(hintShownEdge(hint))
+}
+
+/**
  * The direction hint line above the one-tap rows: which way the round leans, the gap to the price to beat and the
- * edge of that side (its win chance minus its ask, before fees and slippage). A hint only: it never blocks or
+ * edge of that side (its win chance minus its ask minus the taker fee, before slippage). A hint only: it never blocks or
  * triggers a buy, and it is hidden on a backend that does not send one.
  */
 @Composable
@@ -140,7 +160,7 @@ private fun TapHintLine(hint: DirectionHint) {
     val flat = hint.strength == "toss-up"
     val tone = if (flat) scheme.onSurfaceVariant else if (hint.lean == "UP") c.up else c.down
     val container = if (flat) scheme.surfaceContainerHighest.copy(alpha = 0.5f) else if (hint.lean == "UP") c.upContainer else c.downContainer
-    val edge = hintLeanEdge(hint)
+    val edge = hintShownEdge(hint)
     val edgeTone = when {
         edge == null -> scheme.onSurfaceVariant
         edge > 0.02 -> c.up
@@ -170,7 +190,7 @@ private fun TapHintLine(hint: DirectionHint) {
             modifier = Modifier.weight(1f),
         )
         Text(
-            "edge " + hintEdgeText(edge),
+            hintEdgeLabel(hint),
             style = Mono.small.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
             color = edgeTone,
             maxLines = 1,

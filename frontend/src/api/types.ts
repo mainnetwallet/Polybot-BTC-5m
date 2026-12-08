@@ -237,9 +237,12 @@ export interface DirectionHint {
   gap?: number;
   sigma?: number;
   seconds_left?: number;
-  /** P(side wins) minus that side's ask; fees and slippage are not included */
+  /** P(side wins) minus that side's ask minus the taker fee; slippage is not included */
   edge_up?: number | null;
   edge_down?: number | null;
+  /** the side with the highest edge: not always the side the round leans to (the likelier side is often the dear one) */
+  best_side?: Side | null;
+  best_edge?: number | null;
 }
 
 /** Buy switch + volatility guards. Off = no NEW buys in any stage; exits and settlement keep running. */
