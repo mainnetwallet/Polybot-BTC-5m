@@ -31,6 +31,7 @@ npm start
 
 `node dev/selftest.js` checks the connection code (feed, tap-buy, wrong token) against the mock.
 
-## Build one .exe (optional, not tested)
+## Build one .exe
 
-`npm run dist` makes a portable exe with electron-builder (run it on Windows).
+Double-click `build-exe.bat`: it makes `dist\Polybot-One-tap.exe`, one portable exe you can run anywhere.
+Signing is switched off on purpose (no certificate, and it avoids the Windows "symbolic link privilege" error), so SmartScreen may warn: More info, Run anyway.

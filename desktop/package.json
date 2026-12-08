@@ -7,7 +7,7 @@
   "scripts": {
     "start": "electron .",
     "mock": "node dev/mock-server.js",
-    "dist": "electron-builder --win portable"
+    "dist": "electron-builder --win portable --x64"
   },
   "dependencies": {
     "ws": "^8.18.0"
@@ -19,7 +19,29 @@
   "build": {
     "appId": "com.mainnetwallet.polybot.desktop",
     "productName": "Polybot One-tap",
-    "files": ["main.js", "preload.js", "bot-client.js", "renderer/**", "package.json"],
-    "win": { "target": "portable" }
-  }
+    "forceCodeSigning": false,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "bot-client.js",
+      "renderer/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": false,
+      "artifactName": "Polybot-One-tap.exe"
+    }
+  },
+  "author": "mainnetwallet"
 }
