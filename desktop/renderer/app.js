@@ -286,6 +286,42 @@ function canBuy(side) {
   return cfg.tapEnabled && blockedReason() == null && selectedSide === side && ok(ask) && !tooLow(ask) && !tapLocked && busyKey == null;
 }
 
+// The direction hint (backend app/strategy/hint.py): which way the round leans. A hint only, it never blocks or triggers a buy.
+function renderHint() {
+  const el = $('hint');
+  const h = snap && snap.hint;
+  if (!h) {
+    el.hidden = true;
+    return;
+  }
+  el.hidden = false;
+  el.className = 'hint';
+  if (!h.available || !h.lean) {
+    el.textContent = 'Hint: ' + (h.reason || 'waiting for data');
+    return;
+  }
+  const flat = h.strength === 'toss-up';
+  if (!flat) el.classList.add(h.lean === 'UP' ? 'up' : 'down');
+  // the lean side's edge, unless the other side is the better value (the likelier side is often the dear one)
+  const valueSide = h.best_side && h.best_side !== h.lean && ok(h.best_edge) && h.best_edge > 0 ? h.best_side : null;
+  const edge = valueSide ? h.best_edge : h.lean === 'UP' ? h.edge_up : h.edge_down;
+  const c = ok(edge) ? Math.round(edge * 100) : null;
+  const gap = ok(h.gap) ? (h.gap >= 0 ? '+' : '-') + '$' + Math.abs(h.gap).toFixed(0) : '—';
+  el.title = 'Hint only, not a prediction. Up ' + Math.round((h.p_up || 0) * 100) + '% / Down ' + Math.round((h.p_down || 0) * 100) + '%. Edge = win chance minus the ask minus the taker fee, before slippage.';
+  el.innerHTML = '';
+  const add = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    n.textContent = text;
+    el.appendChild(n);
+    return n;
+  };
+  add('span', 'hl', flat ? 'Toss-up' : 'Lean ' + (h.lean === 'UP' ? 'Up' : 'Down'));
+  add('b', '', Math.round((h.p_lean || 0) * 100) + '%');
+  add('span', 'hg', 'gap ' + gap);
+  add('span', 'he' + (c !== null && c > 2 ? ' pos' : c !== null && c < 0 ? ' neg' : ''), 'edge ' + (valueSide ? (valueSide === 'UP' ? 'Up ' : 'Down ') : '') + (c === null ? '—' : (c > 0 ? '+' : '') + c + '¢'));
+}
+
 function renderTap() {
   if (!cfg) return;
   const live = !!(snap && snap.bot && snap.bot.mode === 'live');
@@ -297,6 +333,7 @@ function renderTap() {
   $('tapBody').hidden = !cfg.tapExpanded;
   $('chev').classList.toggle('open', !!cfg.tapExpanded);
   const blocked = blockedReason();
+  renderHint();
   const note = $('blocked');
   note.hidden = !blocked;
   if (blocked) note.textContent = blocked;

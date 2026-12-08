@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Side } from "../../api/types";
+import type { DirectionHint, Side } from "../../api/types";
 import { useBot } from "../../hooks/BotContext";
 import { cx, fmtUsdGrouped, isNum } from "../../lib/format";
 import { useTapAmounts, useTapEnabled, useTapMinAsk } from "../../lib/prefs";
@@ -33,6 +33,56 @@ function winAmount(amount: number, ask: number | null | undefined): string {
   if (!isNum(ask) || ask <= 0) return "—";
   const win = amount / ask;
   return win >= 1000 ? `$${Math.round(win).toLocaleString("en-US")}` : `$${win.toFixed(win >= 100 ? 0 : 2).replace(/\.00$/, "")}`;
+}
+
+/** 0.723 -> "72%" */
+function pct(p: number | undefined): string {
+  return isNum(p) ? `${Math.round(p * 100)}%` : "—";
+}
+
+/** edge in cents with a sign: 0.043 -> "+4¢", -0.12 -> "-12¢" */
+function edgeText(edge: number | null | undefined): string {
+  if (!isNum(edge)) return "—";
+  const c = Math.round(edge * 100);
+  return `${c > 0 ? "+" : ""}${c}¢`;
+}
+
+/**
+ * The direction hint line: which way the round leans (gap to the price to beat, time left, volatility) and the
+ * edge (win chance minus ask minus taker fee). The edge shown is the lean side's, unless the other side is the
+ * better value (the likelier side is often the expensive one): then the line names that side. It is a hint,
+ * never a prediction, and it does not touch any buy.
+ */
+function HintLine({ hint }: { hint: DirectionHint | undefined }) {
+  if (!hint || !hint.available || !hint.lean) {
+    return (
+      <div className="tap-hint is-none" title="Direction hint">
+        <span>{hint?.reason ? `Hint: ${hint.reason}` : "Hint: waiting for data"}</span>
+      </div>
+    );
+  }
+  const leanEdge = hint.lean === "UP" ? hint.edge_up : hint.edge_down;
+  const valueSide =
+    hint.best_side && hint.best_side !== hint.lean && isNum(hint.best_edge) && hint.best_edge > 0 ? hint.best_side : null;
+  const edge = valueSide ? hint.best_edge : leanEdge;
+  const edgeLabel = `edge ${valueSide ? `${valueSide === "UP" ? "Up" : "Down"} ` : ""}${edgeText(edge)}`;
+  const tone = hint.strength === "toss-up" ? "is-flat" : hint.lean === "UP" ? "is-up" : "is-down";
+  const gap = isNum(hint.gap) ? `${hint.gap >= 0 ? "+" : "-"}$${Math.abs(hint.gap).toFixed(0)}` : "—";
+  return (
+    <div
+      className={cx("tap-hint", tone)}
+      title={
+        `Hint only, not a prediction. BTC is ${gap} from the price to beat with ${Math.round(hint.seconds_left ?? 0)} s left ` +
+        `(Up ${pct(hint.p_up)} / Down ${pct(hint.p_down)}). Edge = win chance minus the ask minus the taker fee, before slippage ` +
+        `(Up ${edgeText(hint.edge_up)}, Down ${edgeText(hint.edge_down)}).`
+      }
+    >
+      <span className="tap-hint-lean">{hint.strength === "toss-up" ? "Toss-up" : `Lean ${hint.lean === "UP" ? "Up" : "Down"}`}</span>
+      <b>{pct(hint.p_lean)}</b>
+      <span className="tap-hint-gap">gap {gap}</span>
+      <span className={cx("tap-hint-edge", isNum(edge) && (edge > 0.02 ? "is-pos" : edge < 0 ? "is-neg" : undefined))}>{edgeLabel}</span>
+    </div>
+  );
 }
 
 /**
@@ -142,6 +192,8 @@ export function TapBuyPanel({ className }: { className?: string }) {
           </button>
         </div>
       </header>
+
+      <HintLine hint={snapshot.hint} />
 
       <div className="tap-grid">
         {(["UP", "DOWN"] as const).map((side) => {

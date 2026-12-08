@@ -83,6 +83,7 @@ function slim(s) {
     strategy,
     account: s.account || null,
     btc: s.btc || null,
+    hint: s.hint || null,
     tap: s.tap || null,
   };
 }
@@ -91,6 +92,7 @@ function slim(s) {
 function mergeTick(snapshot, tick) {
   if (!snapshot || !tick) return snapshot;
   const next = Object.assign({}, snapshot, { books: tick.books || snapshot.books });
+  if (tick.hint) next.hint = tick.hint;
   if (tick.strategy) {
     next.strategy = Object.assign({}, snapshot.strategy);
     ['in_window', 'remaining_seconds', 'up_ask', 'down_ask', 'up_armed', 'down_armed', 'reason'].forEach((k) => {

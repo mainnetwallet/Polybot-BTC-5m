@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mainnetwallet.polybot.data.model.BookSnapshot
 import com.mainnetwallet.polybot.data.model.BotState
+import com.mainnetwallet.polybot.data.model.DirectionHint
 import com.mainnetwallet.polybot.data.model.MarketSnapshot
 import com.mainnetwallet.polybot.data.model.TAP_MIN_ASK_DEFAULT
 import com.mainnetwallet.polybot.data.model.TapLimits
@@ -86,6 +87,117 @@ internal fun tapCentsText(price: Double): String {
     return if (cents == Math.floor(cents)) cents.toLong().toString() else cents.toString()
 }
 
+/** 0.723 -> "72%" */
+internal fun hintPct(p: Double?): String = if (p == null || p.isNaN()) "\u2014" else "${Math.round(p * 100.0)}%"
+
+/** Edge in cents with a sign: 0.043 -> "+4\u00A2", -0.12 -> "-12\u00A2". */
+internal fun hintEdgeText(edge: Double?): String {
+    if (edge == null || edge.isNaN()) return "\u2014"
+    val c = Math.round(edge * 100.0)
+    return (if (c > 0) "+" else "") + c + "\u00A2"
+}
+
+/** Gap to the price to beat in whole dollars with a sign: 38.4 -> "+$38", -12.0 -> "-$12". */
+internal fun hintGapText(gap: Double?): String {
+    if (gap == null || gap.isNaN()) return "\u2014"
+    return (if (gap >= 0.0) "+" else "-") + "$" + Math.round(Math.abs(gap))
+}
+
+/** The hint's headline: "Lean UP 72%", "Lean DOWN 88%" or "Toss-up 54%". */
+internal fun hintHeadline(hint: DirectionHint): String {
+    val lean = hint.lean ?: return ""
+    val label = if (hint.strength == "toss-up") "Toss-up" else "Lean " + lean
+    return label + " " + hintPct(hint.pLean)
+}
+
+/** The edge of the side the hint leans to (null when the ask of that side is unknown). */
+internal fun hintLeanEdge(hint: DirectionHint): Double? = if (hint.lean == "UP") hint.edgeUp else hint.edgeDown
+
+/**
+ * The side that is the better value when it is not the side the round leans to (the likelier side is often the
+ * expensive one), else null. Only a positive edge counts.
+ */
+internal fun hintValueSide(hint: DirectionHint): String? {
+    val side = hint.bestSide ?: return null
+    val edge = hint.bestEdge ?: return null
+    return if (side != hint.lean && !edge.isNaN() && edge > 0.0) side else null
+}
+
+/** The edge shown on the line: the value side's when there is one, else the lean side's. */
+internal fun hintShownEdge(hint: DirectionHint): Double? =
+    if (hintValueSide(hint) != null) hint.bestEdge else hintLeanEdge(hint)
+
+/** "edge +4\u00A2" for the lean side, "edge DOWN +13\u00A2" when the other side is the better value. */
+internal fun hintEdgeLabel(hint: DirectionHint): String {
+    val side = hintValueSide(hint)
+    return "edge " + (if (side != null) "$side " else "") + hintEdgeText(hintShownEdge(hint))
+}
+
+/**
+ * The direction hint line above the one-tap rows: which way the round leans, the gap to the price to beat and the
+ * edge of that side (its win chance minus its ask minus the taker fee, before slippage). A hint only: it never blocks or
+ * triggers a buy, and it is hidden on a backend that does not send one.
+ */
+@Composable
+private fun TapHintLine(hint: DirectionHint) {
+    val scheme = MaterialTheme.colorScheme
+    val c = Poly.colors
+    val shape = RoundedCornerShape(10.dp)
+    if (!hint.available || hint.lean == null) {
+        Text(
+            "Hint: " + (hint.reason ?: "waiting for data"),
+            style = Mono.small.copy(fontSize = 11.sp),
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(scheme.surfaceContainerHighest.copy(alpha = 0.5f))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        )
+        return
+    }
+    val flat = hint.strength == "toss-up"
+    val tone = if (flat) scheme.onSurfaceVariant else if (hint.lean == "UP") c.up else c.down
+    val container = if (flat) scheme.surfaceContainerHighest.copy(alpha = 0.5f) else if (hint.lean == "UP") c.upContainer else c.downContainer
+    val edge = hintShownEdge(hint)
+    val edgeTone = when {
+        edge == null -> scheme.onSurfaceVariant
+        edge > 0.02 -> c.up
+        edge < 0.0 -> c.down
+        else -> scheme.onSurfaceVariant
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(container)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            hintHeadline(hint),
+            style = Mono.small.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
+            color = tone,
+            maxLines = 1,
+        )
+        Text(
+            "gap " + hintGapText(hint.gap),
+            style = Mono.small.copy(fontSize = 11.sp),
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            hintEdgeLabel(hint),
+            style = Mono.small.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
+            color = edgeTone,
+            maxLines = 1,
+        )
+    }
+}
+
 private fun tapMoney(amount: Double): String =
     if (amount == Math.floor(amount)) "$" + amount.toLong() else Fmt.usd(amount, 2)
 
@@ -102,6 +214,8 @@ fun TapBuyCard(
     down: BookSnapshot?,
     upArmed: Boolean = false,
     downArmed: Boolean = false,
+    /** Direction hint (lean, gap, edge); null = the backend sends none, so no hint line. */
+    hint: DirectionHint? = null,
     balance: Double,
     amounts: List<Double>,
     limits: TapLimits?,
@@ -196,6 +310,7 @@ fun TapBuyCard(
 
             AnimatedVisibility(visible = expanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (hint != null) TapHintLine(hint)
                     listOf("UP" to up, "DOWN" to down).forEach { (side, book) ->
                         val ask = book?.bestAsk
                         val tooLow = tapAskTooLow(ask, minAsk)

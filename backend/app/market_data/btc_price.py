@@ -39,6 +39,7 @@ import websockets
 from app import clock
 from app.config.settings import Settings
 from app.market_discovery.types import MarketInfo
+from app.strategy.hint import sigma_per_sqrt_s
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +104,8 @@ class BtcPriceFeed:
         # (market_id, markets) -> TWAP60 price at the start of the oldest of the last `markets` windows
         self._trend_anchors: dict[tuple[str, int], float] = {}
         self._trend_anchor_retry_at: dict[tuple[str, int], int] = {}
+        # volatility for the one-tap direction hint, recomputed at most once a second
+        self._sigma_cache: tuple[int, float | None] = (0, None)
         self._http: httpx.AsyncClient | None = None
         # real ticks are also kept on disk so the dashboard's candle history survives a restart
         path = (settings.btc_tick_history_file or "").strip()
@@ -290,6 +293,19 @@ class BtcPriceFeed:
         while len(self._rtds_opens) > 24:
             self._rtds_opens.pop(next(iter(self._rtds_opens)))
         return found
+
+    def volatility(self) -> float | None:
+        """Recent volatility of the TWAP60 series in USD per sqrt(second) (None until there is history).
+
+        Feeds the one-tap direction hint. Cached for one second because the hint is built on every book event.
+        """
+        now = _now_ms()
+        cached_at, cached = self._sigma_cache
+        if now - cached_at < 1_000:
+            return cached
+        value = sigma_per_sqrt_s(self._ticks, now)
+        self._sigma_cache = (now, value)
+        return value
 
     def snapshot(self, market: MarketInfo | None) -> dict:
         latest = self.latest

@@ -70,6 +70,9 @@ class Settings(BaseSettings):
     # Real BTC ticks are appended here so the dashboard's candle history survives a backend restart
     # (empty = keep them in memory only). Only ticks the server really received are ever stored.
     btc_tick_history_file: str = str(DATA_DIR / "btc_ticks.csv")
+    # One line per round at 120/60/30/15 s left with the one-tap direction hint (probability, gap, asks, edges), so
+    # scripts/hint_calibration.py can compare it with the real outcomes. Empty = off.
+    hint_log_file: str = str(DATA_DIR / "hint_checkpoints.csv")
     series_slug: str = "btc-up-or-down-5m"
     event_slug_prefix: str = "btc-updown-5m"  # event slug = <prefix>-<window start unix>
     http_user_agent: str = (

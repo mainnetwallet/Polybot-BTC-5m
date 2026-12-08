@@ -1009,6 +1009,30 @@ select:focus-visible,
 }
 .tap-icon:hover { background: rgba(255, 255, 255, 0.07); color: var(--text); }
 /* the rows spread over the box (more air between them) and the cash line sits at the very bottom of the box */
+/* direction hint line above the buy rows: a hint only, it never blocks or triggers a buy */
+.tap-hint {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 11.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--muted);
+}
+.tap-hint b { font-size: 14px; font-variant-numeric: tabular-nums; }
+.tap-hint-lean { font-weight: 800; }
+.tap-hint-gap { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.tap-hint-edge { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 700; color: var(--text-2); }
+.tap-hint-edge.is-pos { color: var(--up); }
+.tap-hint-edge.is-neg { color: var(--down); }
+.tap-hint.is-up { background: var(--up-soft); color: var(--up); }
+.tap-hint.is-down { background: var(--down-soft); color: var(--down); }
+.tap-hint.is-up .tap-hint-gap, .tap-hint.is-down .tap-hint-gap { color: var(--muted); }
+.tap-hint.is-none { font-size: 11px; }
 .tap-grid { display: flex; flex: 1; flex-direction: column; justify-content: space-evenly; gap: 14px; }
 .tap-row { display: grid; grid-template-columns: 56px repeat(3, minmax(0, 1fr)); column-gap: 10px; row-gap: 10px; }
 .ov-screen .tape-side .tap-panel { flex: 1; min-height: 0; }

@@ -129,6 +129,16 @@ input { -webkit-user-select: text; user-select: text; }
 .buy:hover:not(:disabled) { filter: brightness(1.25); }
 .buy:active:not(:disabled) { filter: brightness(1.5); }
 .buy:disabled { background: color-mix(in srgb, var(--on) 12%, transparent); color: color-mix(in srgb, var(--on) 38%, transparent); cursor: default; }
+.hint { display: flex; align-items: baseline; gap: 8px; border-radius: 10px; padding: 5px 9px; font-size: 11.5px; line-height: 16px; white-space: nowrap;
+  background: color-mix(in srgb, var(--on) 8%, transparent); color: var(--tertiary); }
+.hint b { font-size: 14px; }
+.hint .hl { font-weight: 700; }
+.hint .hg { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; opacity: .75; }
+.hint .he { margin-left: auto; font-weight: 700; }
+.hint.up { background: var(--up-c); color: var(--up); }
+.hint.down { background: var(--down-c); color: var(--down); }
+.hint .he.pos { color: var(--up); }
+.hint .he.neg { color: var(--down); }
 .blocked { font-size: 12px; line-height: 17px; color: var(--tertiary); }
 
 /* ---- toast ---- */

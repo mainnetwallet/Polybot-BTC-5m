@@ -33,6 +33,7 @@ interface TickData {
   remaining_seconds: number | null;
   books: { up: BookSnapshot | null; down: BookSnapshot | null };
   strategy: Partial<Snapshot["strategy"]> | null;
+  hint?: Snapshot["hint"];
 }
 
 interface BotContextValue {
@@ -205,6 +206,7 @@ export function BotProvider({ children }: { children: ReactNode }) {
       const next: Snapshot = {
         ...prev,
         books: tick.books,
+        hint: tick.hint ?? prev.hint,
         strategy: tick.strategy ? { ...prev.strategy, ...tick.strategy } : prev.strategy,
         market:
           prev.market && tick.remaining_seconds !== null
