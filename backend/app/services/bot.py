@@ -44,6 +44,7 @@ from app.services.order_outcomes import sell_outcomes, settlement_outcomes
 from app.services import telegram_format as tg
 from app.services.telegram import TelegramService, parse_minutes
 from app.strategy.engine import Stage1Strategy
+from app.strategy.hint import direction_hint
 from app.strategy.types import StrategyEvaluation
 
 logger = logging.getLogger(__name__)
@@ -1063,6 +1064,29 @@ class TradingBot:
         self._background_tasks.add(task)
         task.add_done_callback(self._background_tasks.discard)
 
+    def _direction_hint(self, market, up_book, down_book) -> dict:
+        """Hint for the one-tap panel: which way the round leans, and how far each side's ask is from that.
+
+        Read-only: it never touches orders, guards or settings, and it never raises (a failure = no hint).
+        """
+        try:
+            if market is None:
+                return {"available": False, "reason": "no active market"}
+            price, beat, issue = self.btc.gap_inputs(market)
+            if price is None or beat is None:
+                return {"available": False, "reason": issue or "waiting for the BTC price"}
+            return direction_hint(
+                price,
+                beat,
+                market.remaining_seconds(),
+                self.btc.volatility(),
+                up_book.best_ask if up_book else None,
+                down_book.best_ask if down_book else None,
+            )
+        except Exception as exc:  # pragma: no cover - defensive, the hint must never break a frame
+            logger.debug("direction hint failed: %s", exc)
+            return {"available": False, "reason": "hint error"}
+
     async def _send_tick(self) -> None:
         self._tick_pending = False
         try:
@@ -1081,6 +1105,7 @@ class TradingBot:
                             "down": down_book.snapshot() if down_book else None,
                         },
                         "strategy": evaluation.summary() if evaluation else None,
+                        "hint": self._direction_hint(market, up_book, down_book),
                     },
                 }
             )
@@ -2908,6 +2933,8 @@ class TradingBot:
             "last_order": self._last_order,
             "market_data": self.data.status,
             "btc": self.btc.snapshot(market),
+            # one-tap direction hint (gap + time left + volatility); a hint, not a prediction
+            "hint": self._direction_hint(market, up_book, down_book),
             "buy_guard": self.buy_guard_status(market, config),
             "live": self.live_readiness(),
             "config": {

@@ -24,6 +24,12 @@ const until = async (fn, ms = 5000) => {
   );
   assert.deepStrictEqual([merged.books.up, merged.strategy.up_ask, merged.strategy.a, merged.market.remaining_seconds], [2, 0.6, 1, 99]);
   assert.strictEqual(slim(null), null);
+  // the direction hint survives the slim snapshot and a tick replaces it
+  const hint = { available: true, lean: 'UP', p_lean: 0.7 };
+  assert.deepStrictEqual(slim({ hint }).hint, hint);
+  assert.strictEqual(slim({}).hint, null);
+  assert.strictEqual(mergeTick({ hint: null, books: {} }, { books: {}, hint }).hint, hint);
+  assert.strictEqual(mergeTick({ hint, books: {} }, { books: {} }).hint, hint); // a tick without a hint keeps the last one
 
   const mock = spawn('node', ['dev/mock-server.js'], { env: Object.assign({}, process.env, { PORT: '18765', MOCK_TOKEN: 'secret' }), stdio: ['ignore', 'pipe', 'inherit'] });
   let mockOut = '';

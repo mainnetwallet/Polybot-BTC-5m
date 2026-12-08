@@ -221,6 +221,27 @@ export interface BtcState {
   price_to_beat_error?: string | null;
 }
 
+/**
+ * One-tap direction hint (backend app/strategy/hint.py): which way the round leans, from the gap to the
+ * price to beat, the time left and recent volatility. A hint, not a prediction: 5-minute BTC is close to a coin flip.
+ */
+export interface DirectionHint {
+  available: boolean;
+  /** why there is no hint yet (when available is false) */
+  reason?: string;
+  lean?: Side;
+  strength?: "strong" | "lean" | "toss-up";
+  p_up?: number;
+  p_down?: number;
+  p_lean?: number;
+  gap?: number;
+  sigma?: number;
+  seconds_left?: number;
+  /** P(side wins) minus that side's ask; fees and slippage are not included */
+  edge_up?: number | null;
+  edge_down?: number | null;
+}
+
 /** Buy switch + volatility guards. Off = no NEW buys in any stage; exits and settlement keep running. */
 export interface BuyGuardState {
   buys_enabled: boolean;
@@ -283,6 +304,7 @@ export interface Snapshot {
     last_error: string | null;
   };
   btc?: BtcState;
+  hint?: DirectionHint;
   buy_guard?: BuyGuardState;
   live: LiveReadiness;
   config: Record<string, number | string | boolean | null>;

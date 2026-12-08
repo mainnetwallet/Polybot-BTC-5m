@@ -286,6 +286,40 @@ function canBuy(side) {
   return cfg.tapEnabled && blockedReason() == null && selectedSide === side && ok(ask) && !tooLow(ask) && !tapLocked && busyKey == null;
 }
 
+// The direction hint (backend app/strategy/hint.py): which way the round leans. A hint only, it never blocks or triggers a buy.
+function renderHint() {
+  const el = $('hint');
+  const h = snap && snap.hint;
+  if (!h) {
+    el.hidden = true;
+    return;
+  }
+  el.hidden = false;
+  el.className = 'hint';
+  if (!h.available || !h.lean) {
+    el.textContent = 'Hint: ' + (h.reason || 'waiting for data');
+    return;
+  }
+  const flat = h.strength === 'toss-up';
+  if (!flat) el.classList.add(h.lean === 'UP' ? 'up' : 'down');
+  const edge = h.lean === 'UP' ? h.edge_up : h.edge_down;
+  const c = ok(edge) ? Math.round(edge * 100) : null;
+  const gap = ok(h.gap) ? (h.gap >= 0 ? '+' : '-') + '$' + Math.abs(h.gap).toFixed(0) : '—';
+  el.title = 'Hint only, not a prediction. Up ' + Math.round((h.p_up || 0) * 100) + '% / Down ' + Math.round((h.p_down || 0) * 100) + '%. Edge = win chance minus the ask, before fees and slippage.';
+  el.innerHTML = '';
+  const add = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    n.textContent = text;
+    el.appendChild(n);
+    return n;
+  };
+  add('span', 'hl', flat ? 'Toss-up' : 'Lean ' + (h.lean === 'UP' ? 'Up' : 'Down'));
+  add('b', '', Math.round((h.p_lean || 0) * 100) + '%');
+  add('span', 'hg', 'gap ' + gap);
+  add('span', 'he' + (c !== null && c > 2 ? ' pos' : c !== null && c < 0 ? ' neg' : ''), 'edge ' + (c === null ? '—' : (c > 0 ? '+' : '') + c + '¢'));
+}
+
 function renderTap() {
   if (!cfg) return;
   const live = !!(snap && snap.bot && snap.bot.mode === 'live');
@@ -297,6 +331,7 @@ function renderTap() {
   $('tapBody').hidden = !cfg.tapExpanded;
   $('chev').classList.toggle('open', !!cfg.tapExpanded);
   const blocked = blockedReason();
+  renderHint();
   const note = $('blocked');
   note.hidden = !blocked;
   if (blocked) note.textContent = blocked;
