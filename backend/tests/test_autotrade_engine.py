@@ -1,0 +1,122 @@
+import pytest
+
+from app.autotrade.config import AutoTradeConfig
+from app.autotrade.engine import Snapshot, decide, exit_reason
+from app.autotrade.guards import BtcView, btc_view, chop_metrics
+from app.autotrade.state import MarketState
+
+GOOD = BtcView(gap_usd=80, sigma=2, sigma_ratio=1.0)
+
+
+def run(asks, cfg=None, spread=0.01, down=None, **kw):
+    """Feed one UP ask per 0.5 s (DOWN mirrors it unless given) and return the last decision."""
+    cfg = cfg or AutoTradeConfig()
+    state, decision = MarketState(), None
+    state.reset("m")
+    fields = {"seconds_left": 60, "btc": GOOD, **kw}
+    for i, up in enumerate(asks):
+        now = i * 0.5
+        other = down[i] if down else round(1.01 - up, 4)
+        bids = {"UP": round(up - spread, 4), "DOWN": round(other - spread, 4)}
+        state.observe("UP", now, up, bids["UP"], cfg)
+        state.observe("DOWN", now, other, bids["DOWN"], cfg)
+        decision = decide(state, Snapshot(now=now, bids=bids, **fields), cfg)
+    return decision
+
+
+def flat(ask, seconds=8):
+    return [ask] * int(seconds * 2 + 1)
+
+
+@pytest.mark.parametrize("ask,left,reason", [
+    (0.91, 120, "OUTSIDE_WINDOW"), (0.90, 100, "OK_BUY"), (0.899, 100, "ASK_BELOW_MIN"), (0.94, 60, "OK_BUY"),
+    (0.941, 60, "ASK_ABOVE_MAX"), (0.95, 60, "ASK_ABOVE_MAX"), (0.92, 0, "OUTSIDE_WINDOW"),
+])
+def test_window_and_band(ask, left, reason):
+    assert run(flat(ask), seconds_left=left).reason == reason
+
+
+@pytest.mark.parametrize("cycles", [1, 2, 7])
+def test_reentry_min(cycles):
+    assert run(flat(0.87), completed_cycles=cycles).reason == "OK_BUY"
+    assert run(flat(0.869), completed_cycles=cycles).reason == "ASK_BELOW_MIN"
+
+
+@pytest.mark.parametrize("flag,reason", [
+    ({"running": False}, "AUTOTRADE_STOPPED"), ({"kill_switch": True}, "KILL_SWITCH"),
+    ({"buy_guard_off": True}, "BUY_GUARD_OFF"), ({"daily_limit": True}, "DAILY_LIMIT"),
+    ({"stale": True}, "STALE_BOOK"), ({"slot_busy": True}, "SLOT_BUSY"),
+])
+def test_gates(flag, reason):
+    assert run(flat(0.92), **flag).reason == reason
+
+
+def test_history_and_both_sides():
+    assert run(flat(0.92, 4)).reason == "NO_HISTORY"
+    assert run(flat(0.92), down=flat(0.91), spread=0.01).reason == "BOTH_SIDES_QUALIFY"
+
+
+@pytest.mark.parametrize("low", [0.90, 0.88, 0.80])
+def test_crash(low):
+    assert run(flat(0.95) + [low] * 6).reason in ("CRASH_GUARD", "ASK_BELOW_MIN")
+    after = run(flat(0.95) + [0.90] * 6)
+    assert after.reason == "CRASH_GUARD"
+    assert run(flat(0.95) + [0.90] * 50).reason == "OK_BUY"
+
+
+def test_slow_drift_is_allowed():
+    drift = [round(0.95 - 0.05 * i / 120, 4) for i in range(121)]
+    assert run(drift).reason == "OK_BUY"
+
+
+def test_flip():
+    down_first = [0.85] * 12
+    up_first = [0.20] * 12
+    assert run(up_first + flat(0.92, 15), down=down_first + flat(0.09, 15)).reason == "FLIP_GUARD"
+    assert run(up_first + flat(0.92, 40), down=down_first + flat(0.09, 40)).reason == "OK_BUY"
+
+
+def test_chop():
+    zigzag = ([0.90] * 2 + [0.93] * 2) * 5 + [0.91]
+    assert run(zigzag).reason == "CHOP_GUARD"
+    assert run(zigzag + flat(0.91, 12)).reason == "OK_BUY"
+    assert run(zigzag, AutoTradeConfig(chop_guard_enabled=False, jump_guard_enabled=False, calm_seconds=0)).buy
+    assert chop_metrics([0.90, 0.91, 0.92, 0.93], 0.02)[1] == pytest.approx(1)
+    path, er, _ = chop_metrics([0.90, 0.95, 0.90], 0.02)
+    assert (round(path, 2), er) == (0.10, 0)
+    assert chop_metrics([0.9] * 5, 0.02) == (0, 1.0, 0)
+
+
+def test_spread():
+    assert run(flat(0.92), spread=0.06).reason == "SPREAD_TOO_WIDE"
+    assert run(flat(0.92), spread=0.05).reason == "OK_BUY"
+    assert run(flat(0.92), AutoTradeConfig(max_spread=0), spread=0.2).buy
+
+
+@pytest.mark.parametrize("btc,reason", [
+    (BtcView(20, 10, 1.0), "Z_TOO_LOW"), (BtcView(80, 2, 1.0), "OK_BUY"),
+    (BtcView(80, 2, 2.5), "VOL_SPIKE"), (BtcView(), "NO_BTC_DATA"),
+])
+def test_btc_layers(btc, reason):
+    assert run(flat(0.92), btc=btc).reason == reason
+    assert run(flat(0.92), AutoTradeConfig(min_z=0, vol_spike_ratio=0), btc=btc).buy
+
+
+def test_jump():
+    cfg = AutoTradeConfig(crash_guard_enabled=False)
+    assert run(flat(0.95, 20) + [0.91] * 4, cfg).reason == "JUMP_GUARD"
+    jumpy = [0.93, 0.92] * 20 + [0.90]
+    assert run(jumpy, AutoTradeConfig(chop_guard_enabled=False)).reason == "OK_BUY"
+
+
+def test_btc_view_has_ratio_on_one_second_ticks():
+    ticks = [(i * 1000, 60000 + (i % 2) * 5) for i in range(700)]
+    view = btc_view(ticks, 699_000, 60100, 60000, AutoTradeConfig())
+    assert view.gap_usd == 100 and view.sigma and view.sigma_ratio
+
+
+def test_exit():
+    cfg = AutoTradeConfig()
+    assert exit_reason(0.98, 0.91, cfg) == "TAKE_PROFIT"
+    assert exit_reason(0.979, 0.91, cfg) is None
+    assert exit_reason(0.40, 0.91, cfg) is None

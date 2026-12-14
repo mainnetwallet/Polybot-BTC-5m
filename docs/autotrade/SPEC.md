@@ -55,3 +55,8 @@ M0 recon+docs, M1 config, M2 pure engine+tests, M3 bot integration, M3b feature 
 ## Decisions
 - Stop keeps managing an open position (owner can change).
 - Re-entry min is 0.87 for all re-entries (owner confirmed).
+- Flip block lasts max(flip lookback, flip cooldown) after the other side's last ask >= 0.80 (the conservative reading; default 30 s).
+- Calm-wait (G5): crash/flip/chop/jump/vol-spike vetoes are always remembered; spread/z/gap/no-data vetoes only while the ask is in the buy band, so a low price earlier does not delay a normal entry.
+- "Both sides qualify" means both asks are in the band.
+- Vol ratio uses strategy/hint.sigma_per_sqrt_s with a 2 s lag and 8 pairs (new optional min_pairs argument, default unchanged); z uses the hint's default sigma.
+- AT_FEATURE_LOG_FILE is .env only (never writable from the API).
