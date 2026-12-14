@@ -1,11 +1,13 @@
 # Auto Trade progress
-Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m/compare/main...feature/auto-trade
+Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m/pull/34
 
 ## Milestones
 - [x] M0 recon + docs
 - [x] M1 config (autotrade/config.py, .env.example, tests)
 - [x] M2 pure engine (autotrade/{state,guards,engine}.py, 14a-i tests)
 - [ ] M3 bot integration
+  - [x] service.py: independent run state, slot, cycles, exits (port interface) + tests
+  - [ ] host adapter (Port) in bot.py / order_manager / portfolio
 - [ ] M3b feature log + report
 - [ ] M4 API/WS/analytics
 - [ ] M5 web
@@ -15,9 +17,13 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
 - [ ] M9 regression
 
 ## Last completed step
-M2 pure engine; full backend suite green.
+M3 part 1: backend/app/autotrade/service.py + tests/test_autotrade_service.py; full suite green.
 ## Next step
-M3: backend/app/autotrade/service.py (independent Start/Stop, slot, entries/cycles, market reset, exits). First read backend/app/services/bot.py (start/stop gating of feed/discovery/engines, tap-buy and sell paths, book-event + tick), order_manager, paper_trading, live_trading, buy_guard, database/models + migration 0003_position_tag. Pass stale/kill/guard/daily flags into engine.Snapshot; build BtcView with guards.btc_view.
+M3 part 2:
+1. portfolio/service.py: add AUTO_STAGE = 8, AUTO_TAG = "auto" next to TAP_STAGE / TAP_TAG.
+2. order_manager/manager.py: buy path modelled on tap_buy (stage 8, max_price = AT max_ask, FOK); sell via _handle_stage_exit(manual_side=...) with floor 0.98 - SELL_FLOOR_TOLERANCE_TICKS and existing retries (do not add stage 8 to the "stages" sell-all scope; exclude it from strategy entries near the TAP_STAGE filters, partial top-up, MAX_OPEN_POSITIONS).
+3. new autotrade/host.py implementing Port; small hooks in services/bot.py: _on_book (observe + step, even when main bot STOPPED), 0.5 s tick, _on_market, live-engine gating (stop_bot calls live_engine.block_new_orders), settlement.
+4. Feed / discovery start in bot.initialize: verify they run regardless of main-bot status.
 ## Decisions & open questions
 See SPEC.md.
 ## How to run tests

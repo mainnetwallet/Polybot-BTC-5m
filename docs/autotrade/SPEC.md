@@ -60,3 +60,7 @@ M0 recon+docs, M1 config, M2 pure engine+tests, M3 bot integration, M3b feature 
 - "Both sides qualify" means both asks are in the band.
 - Vol ratio uses strategy/hint.sigma_per_sqrt_s with a 2 s lag and 8 pairs (new optional min_pairs argument, default unchanged); z uses the hint's default sigma.
 - AT_FEATURE_LOG_FILE is .env only (never writable from the API).
+
+- Position tag is `auto` (positions.tag is String(8), "autotrade" does not fit); stage number 8. No migration needed.
+- Cycle / entry counters are in memory: after a restart mid-market the next entry uses the stricter first-entry min ask.
+- A rejected buy is not an entry.
