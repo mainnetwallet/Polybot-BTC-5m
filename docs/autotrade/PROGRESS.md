@@ -16,22 +16,22 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
   - [ ] BotPort unit tests with a fake bot (429 sell backoff, holding cache TTL) - optional, do before M9
 - [x] M3b feature log + report (autotrade/featurelog.py, scripts/autotrade_filter_report.py, test 14j, README note)
 - [x] M4 API/WS/analytics (autotrade/{api,views}.py, bot.autotrade_sell_all, `autotrade` in the WS snapshot, analytics `autotrade` key, tests/test_autotrade_api.py)
-- [ ] M5 web (WIP)
+- [x] M5 web
   - [x] types.ts, client.ts `api.autotrade.*`, lib/autotrade.ts (reasons, settings schema, validation), IconAutoTrade, nav entry + route (stub page)
   - [x] hooks/useAutoTrade.ts (polls state 1 s, decisions 2 s, trades 10 s + on dataVersion; start/stop/sellAll/save/reset)
   - [x] components/autotrade/AutoTradeHeader (own Start/Stop, status chip, start confirm, live phrase), LivePanel (countdown, window bar, ask/bid band), PositionCard
   - [x] components/autotrade/GuardPanel, DecisionFeed, SettingsForm, TradeHistory; pages/AutoTrade.tsx composes all sections (tsc clean)
-  - [ ] analytics breakdown on web (autotrade filter, backend key `autotrade` already exists)
-  - [ ] build: `npm run build`, then replace backend/app/static with frontend/dist (index.html + assets/, remove old hashed assets)
+  - [x] analytics breakdown on web (additive Auto Trade section, existing numbers untouched)
+  - [x] build: `npm run build`, backend/app/static replaced with frontend/dist (rm -rf static; cp -r dist static)
 - [ ] M6 desktop
 - [ ] M7 Android
 - [ ] M8 docs
 - [ ] M9 regression
 
 ## Last completed step
-M5: all Auto Trade page components written and composed, `tsc --noEmit` clean. Backend suite green (re-run at resume).
+M5 complete: page, components, analytics breakdown, bundle rebuilt into backend/app/static. Backend suite green.
 ## Next step
-M5: (1) analytics breakdown on web (frontend/src/pages/Analytics.tsx), (2) `npm run build` and sync backend/app/static with frontend/dist following the repo convention, then M6 desktop.
+M6 desktop: read desktop/ (wrapper, how nav/pages are exposed) and add the Auto Trade page/nav entry; web bundle is already built. Then M7 Android.
 API used by M5-M7: GET state|settings|trades|decisions, PATCH settings, POST settings/reset|start|stop|sell-all (all under /api/autotrade). State has running, status (STOPPED, STOPPED_POSITION_OPEN, IN_POSITION, WAITING_FOR_WINDOW, ARMED, BLOCKED), reason, position, quotes, guards.
 ## Decisions & open questions
 See SPEC.md.
