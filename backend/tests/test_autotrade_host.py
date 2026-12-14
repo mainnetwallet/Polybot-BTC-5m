@@ -50,6 +50,15 @@ def _quote(bot, market, up_ask, up_bid, down_ask=0.08, down_bid=0.07):
         bot.autotrade.observe(market.market_id, now, {side: (ask, bid)})
 
 
+async def _step(bot, market):
+    """One Auto Trade pass. start_autotrade() also wakes the background worker: wait for it, so a pass that the
+    service drops because the worker is mid-order (by design) can not make the assertions race."""
+    await bot._autotrade_step(market)
+    task = bot._at_task
+    if task is not None:
+        await task
+
+
 def _orders():
     with session_scope() as session:
         return session.execute(select(Order).order_by(Order.id)).scalars().all()
@@ -60,7 +69,7 @@ async def test_fresh_bot_is_stopped_and_never_buys():
     bot = _bot(market)
     assert bot.autotrade.running is False
     _quote(bot, market, 0.91, 0.90)
-    await bot._autotrade_step(market)
+    await _step(bot, market)
     assert _orders() == []
     assert bot.autotrade.last is None or bot.autotrade.last.reason == "AUTOTRADE_STOPPED"
 
@@ -72,7 +81,7 @@ async def test_autotrade_buys_and_sells_while_the_main_bot_is_stopped():
     assert bot.autotrade.running and bot._status == "STOPPED"  # starting Auto Trade never starts the main bot
 
     _quote(bot, market, 0.91, 0.90)
-    await bot._autotrade_step(market)
+    await _step(bot, market)
     rows = _orders()
     assert [(o.side, o.status, o.order_key and bot.orders._key_stage(o.order_key)) for o in rows] == [
         ("UP", "FILLED", AUTO_STAGE)
@@ -82,16 +91,16 @@ async def test_autotrade_buys_and_sells_while_the_main_bot_is_stopped():
     assert position.tag == AUTO_TAG and position.side == "UP"
 
     _quote(bot, market, 0.97, 0.90)  # SLOT_BUSY: no second buy
-    await bot._autotrade_step(market)
+    await _step(bot, market)
     assert len(_orders()) == 1
 
     _quote(bot, market, 0.99, 0.98)  # bid at the sell price -> take profit
-    await bot._autotrade_step(market)
+    await _step(bot, market)
     assert [o.status for o in _orders()] == ["FILLED", "FILLED"]
     assert bot._status == "STOPPED"  # and it still did not touch the main bot
 
     _quote(bot, market, 0.93, 0.92)  # slot free again: re-entry buys
-    await bot._autotrade_step(market)
+    await _step(bot, market)
     assert len(_orders()) == 3
 
 
@@ -99,7 +108,7 @@ async def test_main_bot_running_with_autotrade_stopped_never_buys():
     market = make_market(remaining=90)
     bot = _bot(market, "RUNNING")
     _quote(bot, market, 0.91, 0.90)
-    await bot._autotrade_step(market)
+    await _step(bot, market)
     assert _orders() == []
     assert bot._status == "RUNNING" and bot.autotrade.running is False
 
@@ -121,16 +130,16 @@ async def test_stop_with_an_open_position_still_sells_but_never_buys_again():
     bot = _bot(market)
     await bot.start_autotrade()
     _quote(bot, market, 0.91, 0.90)
-    await bot._autotrade_step(market)
+    await _step(bot, market)
     assert len(_orders()) == 1
 
     await bot.stop_autotrade()
     _quote(bot, market, 0.99, 0.98)
-    await bot._autotrade_step(market)
+    await _step(bot, market)
     assert [o.status for o in _orders()] == ["FILLED", "FILLED"]  # the position is sold at the target
 
     _quote(bot, market, 0.93, 0.92)
-    await bot._autotrade_step(market)
+    await _step(bot, market)
     assert len(_orders()) == 2  # stopped: no re-entry
 
 
@@ -140,7 +149,7 @@ async def test_kill_switch_blocks_the_buy():
     await bot.start_autotrade()
     bot._kill_switch = True
     _quote(bot, market, 0.91, 0.90)
-    await bot._autotrade_step(market)
+    await _step(bot, market)
     assert _orders() == []
     assert bot.autotrade.last.reason == "KILL_SWITCH"
 
@@ -152,7 +161,7 @@ async def test_stale_book_blocks_the_buy():
     _quote(bot, market, 0.91, 0.90)
     for book in bot.data._books.values():
         book.updated_at_ms -= 60_000
-    await bot._autotrade_step(market)
+    await _step(bot, market)
     assert _orders() == []
     assert bot.autotrade.last.reason == "STALE_BOOK"
 
@@ -162,7 +171,7 @@ async def test_no_order_after_the_market_expired():
     bot = _bot(market)
     await bot.start_autotrade()
     _quote(bot, market, 0.91, 0.90)
-    await bot._autotrade_step(market)
+    await _step(bot, market)
     assert _orders() == []
 
 
@@ -171,7 +180,7 @@ async def test_open_position_is_settled_at_expiry_like_any_other():
     bot = _bot(market)
     await bot.start_autotrade()
     _quote(bot, market, 0.91, 0.90)
-    await bot._autotrade_step(market)
+    await _step(bot, market)
     with session_scope() as session:
         closed = bot.portfolio.settle(session, "paper", market.market_id, "UP")
     assert [(p.tag, p.status, p.resolution) for p in closed] == [(AUTO_TAG, "closed", "UP")]
