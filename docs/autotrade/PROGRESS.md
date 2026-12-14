@@ -9,7 +9,8 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
   - [x] service.py: independent run state, slot, cycles, exits (port interface) + tests
   - [x] portfolio: AUTO_STAGE=8 / AUTO_TAG="auto", excluded from stage limits and PnL
   - [x] order_manager: auto_buy / auto_sell (stage 8) + test
-  - [ ] host adapter (Port) in bot.py / order_manager / portfolio
+  - [x] autotrade/host.py: BotPort (holding cache, gates, BTC view, buy/sell with retry gaps) - WIP, not wired yet
+  - [ ] bot.py hooks + tests/test_autotrade_host.py
 - [ ] M3b feature log + report
 - [ ] M4 API/WS/analytics
 - [ ] M5 web
@@ -19,14 +20,15 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
 - [ ] M9 regression
 
 ## Last completed step
-M3: portfolio tag + order_manager auto_buy / auto_sell; full backend suite green.
+M3: autotrade/host.py (BotPort implementing Port) written and importable; recovered from an unpushed commit of the previous chat. Nothing imports it yet.
 ## Next step
-1. new autotrade/host.py implementing Port: buy -> manager.auto_buy(...), sell -> manager.auto_sell(..., floor=sell_price - SELL_FLOOR_TOLERANCE_TICKS*tick for take_profit, None for stop_loss); position() from the tag "auto" row + open/unknown s8 orders (pending=True).
-2. services/bot.py hooks: _on_book (observe + step, even when main bot STOPPED), 0.5 s tick, _on_market, settlement. Check ~line 2755 (tag -> stage mapping) so "auto" rows are not treated as stages.
-3. Gating: _manual_submission_allowed / live_engine.block_new_orders on main-bot stop must not block Auto Trade while it runs. Feed/discovery must run with the main bot STOPPED.
+1. services/bot.py hooks (small, additive): create `self.autotrade_settings` (AutoTradeSettingsService, load in initialize()) and `self.autotrade = AutoTradeService(BotPort(self), self.autotrade_settings.get)`; in `_on_book` call `observe()` always and `step()` (after `port.refresh()`), also while the main bot is STOPPED; 0.5 s tick; `_on_market` reset; settlement. Check ~line 2755 (tag -> stage mapping) so "auto" rows are not treated as stages.
+2. Gating: `_manual_can_submit` / `live_engine.block_new_orders` on main-bot stop must not block Auto Trade while it runs (auto_buy already uses `_manual_submission_allowed`).
+3. tests/test_autotrade_host.py with a fake bot (host.py docstring refers to it); independence tests (scenario 12).
 ## Decisions & open questions
 See SPEC.md.
 ## How to run tests
 cd backend && python -m pytest -q ; cd frontend && npm ci && npm run build ; cd android && ./gradlew testDebugUnitTest
 ## Known issues
-- auto_sell uses the manual-sell path: no 429 backoff between retries yet (add in host.py).
+- host.py uses `bot.autotrade_settings` and `bot._schedule_broadcast`: the first does not exist on TradingBot yet (added in the bot.py hook step).
+- 429 backoff for auto sells lives in host.py (SELL_RETRY_GAP_S / SELL_SLOW_GAP_S); untested until the host tests exist.
