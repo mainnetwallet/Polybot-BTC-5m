@@ -34,6 +34,11 @@ from app.order_manager.manager import (
     OrderManager,
     _floor_shares,
 )
+from app.autotrade.config import AutoTradeSettingsService
+from app.autotrade.guards import BtcView
+from app.autotrade.host import BotPort
+from app.autotrade.service import AutoTradeService
+from app.autotrade.state import SIDES as AUTO_SIDES
 from app.portfolio.service import AUTO_STAGE, AUTO_TAG, TAP_STAGE, TAP_TAG
 from app.paper_trading.engine import PaperExecutionEngine
 from app.portfolio.analytics import AnalyticsService
@@ -132,6 +137,13 @@ class TradingBot:
             submission_allowed=self._can_submit,
             manual_submission_allowed=self._manual_can_submit,
         )
+        # Auto Trade: its own settings and its own run state (always STOPPED after a restart). It reads the same
+        # market feed but is independent of `_status`: it works while the main bot is stopped and vice versa.
+        self.autotrade_settings = AutoTradeSettingsService()
+        self._autotrade_port = BotPort(self)
+        self.autotrade = AutoTradeService(self._autotrade_port, self.autotrade_settings.get)
+        self._at_dirty = False
+        self._at_task: asyncio.Task | None = None
 
         self._status = "STOPPED"
         self._mode = "paper"
@@ -259,6 +271,7 @@ class TradingBot:
         with session_scope() as session:
             self.portfolio.ensure_accounts(session)
             self.runtime.load(session)
+            self.autotrade_settings.load(session)
             state = session.get(AppState, 1)
             if state is None:
                 state = AppState(id=1, status="STOPPED", mode="paper", kill_switch=False)
@@ -311,6 +324,7 @@ class TradingBot:
             asyncio.create_task(self._state_broadcast_loop(), name="state-broadcast"),
             asyncio.create_task(self._maintenance_loop(), name="maintenance"),
             asyncio.create_task(self._retry_loop(), name="entry-retry"),
+            asyncio.create_task(self._autotrade_loop(), name="autotrade-tick"),
         ]
         self.logs.log(
             "INFO",
@@ -334,7 +348,7 @@ class TradingBot:
             except Exception as exc:
                 logger.warning("shutdown stop failed: %s", exc)
         self._shutdown = True
-        for worker in (self._trade_task, self._exit_task):
+        for worker in (self._trade_task, self._exit_task, self._at_task):
             if worker is None:
                 continue
             worker.cancel()
@@ -457,6 +471,7 @@ class TradingBot:
         config = self.runtime.get()
         now_ms = int(time.time() * 1000)
         self._last_book_event_ms = now_ms
+        self._autotrade_on_book(market, side)  # Auto Trade sees every book event, also while the main bot is stopped
 
         # Exits first, straight from the book event: a stop-loss / take-profit never waits for the
         # strategy evaluation or for the trading worker to finish an entry.
@@ -488,6 +503,115 @@ class TradingBot:
             if now_ms - last_persist >= self.settings.ws_price_persist_interval_ms:
                 self._last_price_persist_ms[side] = now_ms
                 self._schedule_background(self._persist_price, market_id, side, book.snapshot())
+
+    # ------------------------------------------------------------------ Auto Trade
+    def _autotrade_on_book(self, market: MarketInfo, side: str) -> None:
+        """Record the quote of the side that just changed and wake the Auto Trade worker (never raises)."""
+        try:
+            side = side.upper()
+            if side not in AUTO_SIDES:
+                return
+            book = self.data.book_for(side)
+            if book is None:
+                return
+            ask, bid = book.best_ask, book.best_bid
+            self.autotrade.observe(
+                market.market_id,
+                time.time(),
+                {side: (ask if ask is not None and ask > 0 else None, bid if bid is not None and bid > 0 else None)},
+            )
+            self._dispatch_autotrade()
+        except Exception:
+            logger.exception("auto trade book hook failed")
+
+    def _dispatch_autotrade(self) -> None:
+        """Wake the Auto Trade worker; events that arrive while it is busy are coalesced into one more pass."""
+        self._at_dirty = True
+        task = self._at_task
+        if task is None or task.done():
+            self._at_task = asyncio.create_task(self._autotrade_worker(), name="autotrade-worker")
+
+    async def _autotrade_worker(self) -> None:
+        try:
+            while self._at_dirty:
+                self._at_dirty = False
+                market = self._market
+                if market is None:
+                    return
+                await self._autotrade_step(market)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.exception("auto trade worker failed")
+            self.logs.log("ERROR", "error", f"auto trade worker failed: {exc}", mode=self._mode)
+
+    async def _autotrade_step(self, market: MarketInfo) -> None:
+        port = self._autotrade_port
+        market_id = market.market_id
+        if not self.autotrade.running and port.known_empty(market_id):
+            return  # stopped and nothing to manage: the hot path costs nothing
+        cfg = self.autotrade_settings.get()
+        await port.refresh(market_id)
+        if cfg.max_daily_loss > 0:
+            await port.refresh_pnl()
+        bids: dict[str, float | None] = {}
+        for side in AUTO_SIDES:
+            book = self.data.book_for(side)
+            bid = book.best_bid if book is not None else None
+            bids[side] = bid if bid is not None and bid > 0 else None
+        btc = port.btc(cfg) if self.autotrade.running else BtcView()
+        before = self.autotrade.last
+        decision = await self.autotrade.step(market_id, time.time(), market.remaining_seconds(), bids, btc)
+        if decision is not None and (before is None or (before.reason, before.side) != (decision.reason, decision.side)):
+            self._schedule_broadcast()
+
+    async def _autotrade_loop(self) -> None:
+        """0.5 s tick for a quiet book (0.1 s while a position is held, so a retried sell never waits for an event)."""
+        port = self._autotrade_port
+        while not self._shutdown:
+            market = self._market
+            held = market is not None and port.position(market.market_id) is not None
+            await asyncio.sleep(0.1 if held else 0.5)
+            try:
+                market = self._market
+                if market is None:
+                    continue
+                if not self.autotrade.running and port.known_empty(market.market_id):
+                    continue
+                self._dispatch_autotrade()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("auto trade tick error: %s", exc)
+
+    async def start_autotrade(self, confirm_live: bool = False, confirmation_phrase: str = "") -> dict:
+        """Own Start of Auto Trade: needs no running main bot. Same live confirmation as the main Start."""
+        async with self._lock:
+            if self.autotrade.running:
+                return await self.snapshot()
+            if self._kill_switch:
+                raise BotError("kill switch is active; clear it before starting")
+            await self._live_gate(self._mode, confirm_live, confirmation_phrase, validate=True)
+            if self._mode == "live" and self._market is not None:
+                await self.live_engine.prewarm(
+                    [self._market.up_token_id, self._market.down_token_id], self._market.market_id
+                )
+            if self._kill_switch:
+                raise BotError("start request was canceled by the kill switch")
+            self._autotrade_port.invalidate()
+            self.autotrade.start()
+            self.logs.log("INFO", "system", f"auto trade started in {self._mode.upper()} mode", mode=self._mode)
+        self._dispatch_autotrade()
+        await self._broadcast_state()
+        return await self.snapshot()
+
+    async def stop_autotrade(self) -> dict:
+        """No new Auto Trade buys. An open Auto Trade position is still managed (take-profit, settlement)."""
+        if self.autotrade.running:
+            self.autotrade.stop()
+            self.logs.log("WARNING", "system", "auto trade stopped", mode=self._mode)
+        await self._broadcast_state()
+        return await self.snapshot()
 
     def _dispatch_exits(self) -> None:
         """Wake the exit worker; book events that arrive while it is busy are coalesced into one more pass."""
@@ -1885,6 +2009,8 @@ class TradingBot:
         async with self._lock:
             if self._status == "RUNNING":
                 raise ModeSwitchError("stop the bot before switching modes")
+            if self.autotrade.running:
+                raise ModeSwitchError("stop Auto Trade before switching modes")
             with session_scope() as session:
                 active = session.execute(
                     select(Order).where(
