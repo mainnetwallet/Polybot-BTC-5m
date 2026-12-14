@@ -14,6 +14,7 @@ const DEFAULTS = {
   tapEnabled: false, // OFF by default: a stray click can never buy
   tapExpanded: true,
   tapMinAsk: null, // null = the server's minimum (40 cents)
+  view: 'tap', // which tab the window shows: 'tap' (one-tap buy) or 'auto' (Auto Trade)
   zoom: 1,
   alwaysOnTop: true,
   x: null,
@@ -191,13 +192,14 @@ ipcMain.handle('cfg:get', () => publicConfig());
 
 ipcMain.handle('cfg:set', (_e, partial) => {
   const before = { url: cfg.url, token: cfg.token, zoom: cfg.zoom, alwaysOnTop: cfg.alwaysOnTop };
-  const allowed = ['url', 'token', 'amounts', 'tapEnabled', 'tapExpanded', 'tapMinAsk', 'zoom', 'alwaysOnTop'];
+  const allowed = ['url', 'token', 'amounts', 'tapEnabled', 'tapExpanded', 'tapMinAsk', 'view', 'zoom', 'alwaysOnTop'];
   for (const key of allowed) {
     if (partial && partial[key] !== undefined) cfg[key] = partial[key];
   }
   if (!Array.isArray(cfg.amounts) || cfg.amounts.length !== 3 || cfg.amounts.some((a) => !(a >= 1))) {
     cfg.amounts = DEFAULTS.amounts.slice();
   }
+  if (cfg.view !== 'tap' && cfg.view !== 'auto') cfg.view = 'tap';
   cfg.zoom = Math.min(2, Math.max(0.7, Number(cfg.zoom) || 1));
   saveConfig();
   if (cfg.url !== before.url || cfg.token !== before.token) client.restart();
@@ -213,6 +215,12 @@ ipcMain.handle('feed:get', () => ({ feed: { state: client.feed, detail: '' }, st
 
 // One click = one request: the call goes straight to the bot client.
 ipcMain.handle('tap:buy', (_e, args) => client.tapBuy(args || {}));
+
+// Auto Trade: own Start / Stop, Sell and the decision feed (each is one request to /api/autotrade/*)
+ipcMain.handle('auto:start', (_e, phrase) => client.autoStart(phrase));
+ipcMain.handle('auto:stop', () => client.autoStop());
+ipcMain.handle('auto:sell', () => client.autoSell());
+ipcMain.handle('auto:decisions', () => client.autoDecisions());
 
 ipcMain.on('win:resize', (_e, h) => {
   if (process.env.POLYBOT_DEBUG) console.log('[main] resize request', h);

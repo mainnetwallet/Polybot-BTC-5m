@@ -11,6 +11,7 @@ const { EventEmitter } = require('events');
 const WebSocket = require('ws');
 
 const TAP_LOCK_MS = 1000; // a second tap within a second is ignored (the server keeps the same rule)
+const AUTO_LOCK_MS = 1000; // Auto Trade buttons: a second click within a second is ignored
 const STALE_AFTER_MS = 20000; // the server pushes twice a second: silence this long means a dead link
 const OFFLINE_AFTER_ATTEMPTS = 4;
 
@@ -85,6 +86,7 @@ function slim(s) {
     btc: s.btc || null,
     hint: s.hint || null,
     tap: s.tap || null,
+    autotrade: s.autotrade || null,
   };
 }
 
@@ -119,6 +121,8 @@ class BotClient extends EventEmitter {
     this.ws = null;
     this.tapBusy = false;
     this.tapLast = 0;
+    this.autoBusy = false;
+    this.autoLast = 0;
     this._wake = null;
   }
 
@@ -237,6 +241,52 @@ class BotClient extends EventEmitter {
     } finally {
       this.tapBusy = false;
       this.tapLast = Date.now();
+    }
+  }
+
+  // ---- Auto Trade (own Start / Stop, separate from the main bot) -----------------------------------------
+
+  /** One Auto Trade action. Locked while one runs and for a second after it, so a double click sends one request. */
+  async _auto(method, path, body) {
+    const now = Date.now();
+    if (this.autoBusy || now - this.autoLast < AUTO_LOCK_MS) return { ok: false, error: 'ignored' };
+    this.autoBusy = true;
+    try {
+      const data = await this.request(method, path, body);
+      // every action answers with the fresh Auto Trade state: show it at once instead of waiting for the next frame
+      if (data && typeof data === 'object' && typeof data.running === 'boolean' && this.snapshot) {
+        this._accept(Object.assign({}, this.snapshot, { autotrade: data }));
+      }
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    } finally {
+      this.autoBusy = false;
+      this.autoLast = Date.now();
+    }
+  }
+
+  /** @param {string} phrase the live confirmation phrase (empty in paper mode) */
+  autoStart(phrase) {
+    const p = String(phrase || '').trim();
+    return this._auto('POST', '/api/autotrade/start', { confirm_live: p.length > 0, confirmation_phrase: p });
+  }
+
+  autoStop() {
+    return this._auto('POST', '/api/autotrade/stop', {});
+  }
+
+  autoSell() {
+    return this._auto('POST', '/api/autotrade/sell-all', {});
+  }
+
+  /** The recent decision feed, newest first. Read only, so it has no lock. */
+  async autoDecisions() {
+    try {
+      const list = await this.request('GET', '/api/autotrade/decisions');
+      return { ok: true, decisions: Array.isArray(list) ? list : [] };
+    } catch (e) {
+      return { ok: false, error: e.message, decisions: [] };
     }
   }
 
