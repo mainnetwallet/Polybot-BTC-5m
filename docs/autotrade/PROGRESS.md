@@ -19,7 +19,8 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
 - [ ] M5 web (WIP)
   - [x] types.ts, client.ts `api.autotrade.*`, lib/autotrade.ts (reasons, settings schema, validation), IconAutoTrade, nav entry + route (stub page)
   - [x] hooks/useAutoTrade.ts (polls state 1 s, decisions 2 s, trades 10 s + on dataVersion; start/stop/sellAll/save/reset)
-  - [ ] pages/AutoTrade.tsx + components/autotrade/* (Header, LivePanel, PositionCard, GuardPanel, DecisionFeed, SettingsForm, TradeHistory), analytics breakdown on web
+  - [x] components/autotrade/AutoTradeHeader (own Start/Stop, status chip, start confirm, live phrase), LivePanel (countdown, window bar, ask/bid band), PositionCard
+  - [ ] components/autotrade/GuardPanel, DecisionFeed, SettingsForm, TradeHistory; pages/AutoTrade.tsx composing them; analytics breakdown on web
   - [ ] build: `npm run build`, then replace backend/app/static with frontend/dist (index.html + assets/, remove old hashed assets)
 - [ ] M6 desktop
 - [ ] M7 Android
