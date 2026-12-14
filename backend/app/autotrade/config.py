@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
@@ -22,6 +22,8 @@ PREFIX = "at_"
 
 
 class AutoTradeConfig(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     window_seconds: int = Field(100, ge=1, le=300)
     min_seconds_left: int = Field(0, ge=0, le=299)
     entry_min_ask: float = Field(0.90, ge=0.01, le=0.98)

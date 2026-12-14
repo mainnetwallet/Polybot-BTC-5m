@@ -27,6 +27,7 @@ from app.api.schemas import (
     TapBuyRequest,
 )
 from app.api.auth import AuthService
+from app.autotrade.api import register_routes as register_autotrade_routes
 from app.config.runtime import SettingsService
 from app.config.settings import Settings
 from app.database.models import LogEntry, utcnow
@@ -319,6 +320,8 @@ def build_router(
             "stage1_threshold": runtime.get().stage1_threshold,
             "stage1_seconds": runtime.get().stage1_seconds,
         }
+
+    register_autotrade_routes(router, bot, _mode)
 
     root = APIRouter()
     root.include_router(public)

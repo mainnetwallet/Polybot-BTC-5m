@@ -34,6 +34,7 @@ from app.order_manager.manager import (
     OrderManager,
     _floor_shares,
 )
+from app.autotrade import views as autotrade_views
 from app.autotrade.config import AutoTradeSettingsService
 from app.autotrade.featurelog import FeatureLog
 from app.autotrade.guards import BtcView
@@ -616,6 +617,28 @@ class TradingBot:
             self.logs.log("WARNING", "system", "auto trade stopped", mode=self._mode)
         await self._broadcast_state()
         return await self.snapshot()
+
+    async def autotrade_sell_all(self) -> None:
+        """Sell what Auto Trade holds in the live market, now, at the market. Works while either system is stopped."""
+        market = self._market
+        if not self._manual_ready():
+            raise BotError(self._manual_blocked_message())
+        if market is None or market.remaining_seconds() <= 0:
+            raise BotError("this market has ended: its shares settle automatically")
+        port = self._autotrade_port
+        await port.refresh(market.market_id, force=True)
+        holding = port.position(market.market_id)
+        if holding is None or holding.shares <= 0:
+            raise BotError("nothing left to sell for Auto Trade")
+        self.logs.log("WARNING", "system", f"auto trade manual SELL requested: {holding.side}", mode=self._mode)
+        results = await self.orders.auto_sell(
+            market, self.data.books, self._mode, self.runtime.get(), holding.side
+        )
+        await port.refresh(market.market_id, force=True)
+        if not any(r.filled_size > 0 or r.status not in {"BLOCKED", "REJECTED", "CANCELED"} for r in results):
+            why = (results[0].error or results[0].reason) if results else "a sell is already in progress"
+            raise BotError(f"sell did not go through: {why}")
+        await self._broadcast_state()
 
     def _dispatch_exits(self) -> None:
         """Wake the exit worker; book events that arrive while it is busy are coalesced into one more pass."""
@@ -3094,6 +3117,7 @@ class TradingBot:
                 ),
                 "pending_redeems": len(self._redeem_queue),
             },
+            "autotrade": await autotrade_views.compact(self),
             "latency": {
                 "last_ms": self._latencies[-1] if self._latencies else None,
                 "avg_ms": latency_avg,

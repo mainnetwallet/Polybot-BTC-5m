@@ -15,7 +15,7 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
   - [x] tests/test_autotrade_host.py: bot-level independence (scenario 12), buy/sell/re-entry, stop with open position, kill switch, stale book, expiry, settlement of tag auto (9 tests, paper engine)
   - [ ] BotPort unit tests with a fake bot (429 sell backoff, holding cache TTL) - optional, do before M9
 - [x] M3b feature log + report (autotrade/featurelog.py, scripts/autotrade_filter_report.py, test 14j, README note)
-- [ ] M4 API/WS/analytics
+- [x] M4 API/WS/analytics (autotrade/{api,views}.py, bot.autotrade_sell_all, `autotrade` in the WS snapshot, analytics `autotrade` key, tests/test_autotrade_api.py)
 - [ ] M5 web
 - [ ] M6 desktop
 - [ ] M7 Android
@@ -23,11 +23,15 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
 - [ ] M9 regression
 
 ## Last completed step
-M3b: per-second feature log + WINNER rows, filter report script, tests/test_autotrade_featurelog.py.
+M4: API, WebSocket object, analytics breakdown, API tests. Full backend suite green (without tests/test_api.py).
 ## Next step
-M4: API (/api/autotrade/state|settings|start|stop|sell-all|trades|decisions), WS `autotrade` object, analytics breakdown, API tests; bot.autotrade_sell_all() is still missing.
+M5: frontend/src/lib/navigation.ts (page type, nav, meta), components/Sidebar.tsx, App.tsx, pages/AutoTrade.tsx + components/autotrade/, types and API calls, analytics breakdown on the web; then `npm ci && npm run build` (follow how backend/app/static is built).
+API used by M5-M7: GET state|settings|trades|decisions, PATCH settings, POST settings/reset|start|stop|sell-all (all under /api/autotrade). State has running, status (STOPPED, STOPPED_POSITION_OPEN, IN_POSITION, WAITING_FOR_WINDOW, ARMED, BLOCKED), reason, position, quotes, guards.
 ## Decisions & open questions
 See SPEC.md.
+- Trade history and stats are computed per order (a result sits on the SELL, or on the BUY held to settlement); analytics `autotrade` counts closed positions.
+- The Sell button does not stop Auto Trade: while it runs it may re-enter if the rules match.
+- The calm-wait, guard and decision values are in memory only.
 ## How to run tests
 cd backend && python -m pytest -q ; cd frontend && npm ci && npm run build ; cd android && ./gradlew testDebugUnitTest
 ## Known issues
