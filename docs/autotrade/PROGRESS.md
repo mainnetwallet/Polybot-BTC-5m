@@ -16,7 +16,9 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
   - [ ] BotPort unit tests with a fake bot (429 sell backoff, holding cache TTL) - optional, do before M9
 - [x] M3b feature log + report (autotrade/featurelog.py, scripts/autotrade_filter_report.py, test 14j, README note)
 - [x] M4 API/WS/analytics (autotrade/{api,views}.py, bot.autotrade_sell_all, `autotrade` in the WS snapshot, analytics `autotrade` key, tests/test_autotrade_api.py)
-- [ ] M5 web
+- [ ] M5 web (WIP)
+  - [x] types.ts, client.ts `api.autotrade.*`, lib/autotrade.ts (reasons, settings schema, validation), IconAutoTrade, nav entry + route (stub page)
+  - [ ] pages/AutoTrade.tsx + components/autotrade/*, analytics breakdown on web, build into backend/app/static
 - [ ] M6 desktop
 - [ ] M7 Android
 - [ ] M8 docs
