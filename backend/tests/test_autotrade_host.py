@@ -19,7 +19,7 @@ from .helpers import books_for, make_market
 
 # every guard layer that needs history or BTC data is off: these tests are about wiring, not about the guards
 FLAT = dict(
-    min_z=0, vol_spike_ratio=0, min_history_seconds=0, calm_seconds=0, max_spread=0,
+    min_z=0, vol_spike_ratio=0, min_history_seconds=0, calm_seconds=0, max_spread=0, feature_log_file="",
     crash_guard_enabled=False, jump_guard_enabled=False, flip_guard_enabled=False, chop_guard_enabled=False,
 )
 

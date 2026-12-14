@@ -35,6 +35,7 @@ from app.order_manager.manager import (
     _floor_shares,
 )
 from app.autotrade.config import AutoTradeSettingsService
+from app.autotrade.featurelog import FeatureLog
 from app.autotrade.guards import BtcView
 from app.autotrade.host import BotPort
 from app.autotrade.service import AutoTradeService
@@ -141,7 +142,10 @@ class TradingBot:
         # market feed but is independent of `_status`: it works while the main bot is stopped and vice versa.
         self.autotrade_settings = AutoTradeSettingsService()
         self._autotrade_port = BotPort(self)
-        self.autotrade = AutoTradeService(self._autotrade_port, self.autotrade_settings.get)
+        self._autotrade_log = FeatureLog(self.autotrade_settings.get)
+        self.autotrade = AutoTradeService(
+            self._autotrade_port, self.autotrade_settings.get, recorder=self._autotrade_log.record
+        )
         self._at_dirty = False
         self._at_task: asyncio.Task | None = None
 
@@ -2492,6 +2496,7 @@ class TradingBot:
                 row.resolved_outcome = info.outcome
                 row.resolved_at = utcnow()
         if info.outcome:
+            self._autotrade_log.winner(info.market_id, info.outcome, time.time())
             for mode in ("paper", "live"):
                 with session_scope() as session:
                     closed = self.portfolio.settle(session, mode, info.market_id, info.outcome)

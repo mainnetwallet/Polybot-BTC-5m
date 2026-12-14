@@ -142,6 +142,16 @@ A manual buy button next to the BTC tape chart (dashboard) and under the odds (A
 - **Needs the bot RUNNING.** The kill switch, a stale or missing order book and the balance check still apply. It ignores the buy-guard switch because it is a manual buy.
 - API: `POST /api/orders/tap-buy` (`market_id`, `side`, `amount`, optional `request_id`).
 
+## Tuning Auto Trade filters
+
+While Auto Trade is running it writes `data/autotrade_features.csv` (`AT_FEATURE_LOG_FILE`, empty = off). The guard numbers are starting guesses, so collect a few hundred rounds in paper mode, then run from the repo root:
+
+```bash
+.venv/bin/python scripts/autotrade_filter_report.py      # Windows: .venv\Scripts\python.exe scripts\autotrade_filter_report.py
+```
+
+It compares buying with no filters, each filter alone and all filters as they ran (trades, win rate, PnL), and counts the losers and winners each filter would have blocked. Paper results are usually better than live ones.
+
 ## Buy guards and Telegram
 
 Two volatility circuit breakers switch **all new buys off** (every stage). The bot keeps running: take-profit,

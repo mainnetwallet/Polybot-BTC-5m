@@ -43,8 +43,12 @@ class Port(Protocol):
 
 
 class AutoTradeService:
-    def __init__(self, port: Port, config: Callable[[], AutoTradeConfig]) -> None:
+    def __init__(
+        self, port: Port, config: Callable[[], AutoTradeConfig],
+        recorder: Callable[[str, float, float, Decision], None] | None = None,
+    ) -> None:
         self._port = port
+        self._recorder = recorder  # calibration log, only while running
         self._config = config
         self.running = False  # always STOPPED after a restart
         self.state = MarketState()
@@ -99,6 +103,8 @@ class AutoTradeService:
                 cfg,
             )
             self._record(now, decision)
+            if self.running and self._recorder is not None:
+                self._recorder(market_id, now, seconds_left, decision)
             if held is not None:
                 if seconds_left > 0 and held.shares > 0 and not held.pending:
                     why = exit_reason(bids.get(held.side), held.avg_cost, cfg)

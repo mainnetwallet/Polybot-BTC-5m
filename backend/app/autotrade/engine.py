@@ -60,6 +60,7 @@ def decide(state: MarketState, snap: Snapshot, cfg: AutoTradeConfig) -> Decision
         ask = metrics[side]["ask"]
         if ask is None:
             results[side] = ("NO_HISTORY", 0.0)
+            metrics[side].update(vetoes=[], reason="NO_HISTORY")
             continue
         band = min_ask - EPS <= ask <= cfg.max_ask + EPS
         if band:
@@ -80,6 +81,8 @@ def decide(state: MarketState, snap: Snapshot, cfg: AutoTradeConfig) -> Decision
             me.last_veto = None
             reason = "OK_BUY"
         results[side] = (reason, ask)
+        # per side, for the calibration log: every layer that objects now, also outside the buy band
+        metrics[side].update(vetoes=list(dict.fromkeys(behaviour + condition)), reason=reason)
 
     def answer(reason: str, side: str | None = None) -> Decision:
         ask = results[side][1] if side else None

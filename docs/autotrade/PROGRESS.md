@@ -14,7 +14,7 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
   - [x] bot.py hooks WRITTEN (autotrade_settings/service/port in __init__, load in initialize, _autotrade_on_book -> worker -> _autotrade_step, 0.5 s/0.1 s loop, start_autotrade/stop_autotrade, switch_mode refuses while Auto Trade runs). Existing suite still green, hooks NOT yet covered by tests
   - [x] tests/test_autotrade_host.py: bot-level independence (scenario 12), buy/sell/re-entry, stop with open position, kill switch, stale book, expiry, settlement of tag auto (9 tests, paper engine)
   - [ ] BotPort unit tests with a fake bot (429 sell backoff, holding cache TTL) - optional, do before M9
-- [ ] M3b feature log + report
+- [x] M3b feature log + report (autotrade/featurelog.py, scripts/autotrade_filter_report.py, test 14j, README note)
 - [ ] M4 API/WS/analytics
 - [ ] M5 web
 - [ ] M6 desktop
@@ -23,10 +23,9 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
 - [ ] M9 regression
 
 ## Last completed step
-M3: tests/test_autotrade_host.py written and green; `_apply_resolution` -> portfolio.settle verified to settle tag auto positions.
+M3b: per-second feature log + WINNER rows, filter report script, tests/test_autotrade_featurelog.py.
 ## Next step
-1. M3b: feature log writer (data/autotrade_features.csv, columns in SPEC G6) hooked into the per-second path, scripts/autotrade_filter_report.py, .gitignore entry, tests 14j, short README note.
-2. M4: API (/api/autotrade/state|settings|start|stop|sell-all|trades|decisions), WS `autotrade` object, analytics filter; bot.autotrade_sell_all() is still missing.
+M4: API (/api/autotrade/state|settings|start|stop|sell-all|trades|decisions), WS `autotrade` object, analytics breakdown, API tests; bot.autotrade_sell_all() is still missing.
 ## Decisions & open questions
 See SPEC.md.
 ## How to run tests
