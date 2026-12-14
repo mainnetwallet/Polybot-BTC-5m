@@ -34,7 +34,7 @@ from app.order_manager.manager import (
     OrderManager,
     _floor_shares,
 )
-from app.portfolio.service import TAP_STAGE, TAP_TAG
+from app.portfolio.service import AUTO_STAGE, AUTO_TAG, TAP_STAGE, TAP_TAG
 from app.paper_trading.engine import PaperExecutionEngine
 from app.portfolio.analytics import AnalyticsService
 from app.portfolio.service import Portfolio, start_of_day_utc
@@ -1222,7 +1222,8 @@ class TradingBot:
             exposure_keys.update(
                 (order.market_id, order.side)
                 for order in active_orders
-                if order.market_id == market.market_id and self.orders._key_stage(order.order_key) != TAP_STAGE
+                if order.market_id == market.market_id
+                and self.orders._key_stage(order.order_key) not in (TAP_STAGE, AUTO_STAGE)
             )
             market_orders = session.execute(
                 select(Order).where(Order.mode == self._mode, Order.market_id == market.market_id)
@@ -2752,7 +2753,7 @@ class TradingBot:
                         continue
                     # a one-tap position is its own row: only the tap holding belongs to it, and the strategy's
                     # stage holdings only to the untagged row of the same side
-                    for stage in ((TAP_STAGE,) if p.tag == TAP_TAG else EXIT_STAGES):
+                    for stage in ((TAP_STAGE,) if p.tag == TAP_TAG else () if p.tag == AUTO_TAG else EXIT_STAGES):
                         held = self.orders.stage0_holding_in_session(
                             session, mode, p.market_id, stage,
                             p.side if stage == TAP_STAGE else None,

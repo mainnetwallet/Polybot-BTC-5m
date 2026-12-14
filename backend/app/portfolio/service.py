@@ -421,6 +421,8 @@ class Portfolio:
                 Order.order_key.not_like("%:sell:%"),
                 # One-tap buys are manual: they must not eat the max_trades_per_day cap of the strategy.
                 Order.order_key.not_like("%:tap:%"),
+                # Auto Trade is its own system: its buys do not eat the strategy's cap either.
+                Order.order_key.not_like("%:auto:%"),
             )
         ).scalar_one()
         return int(value)

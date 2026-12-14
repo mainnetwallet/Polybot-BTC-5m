@@ -10,7 +10,8 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
   - [x] portfolio: AUTO_STAGE=8 / AUTO_TAG="auto", excluded from stage limits and PnL
   - [x] order_manager: auto_buy / auto_sell (stage 8) + test
   - [x] autotrade/host.py: BotPort (holding cache, gates, BTC view, buy/sell with retry gaps) - WIP, not wired yet
-  - [ ] bot.py hooks + tests/test_autotrade_host.py
+  - [x] isolation leaks closed: trades_today, _risk_context exposure, sellable rows skip tag auto
+  - [ ] bot.py hooks (service wiring, _on_book, 0.5 s loop, kill switch / mode switch) + tests/test_autotrade_host.py
 - [ ] M3b feature log + report
 - [ ] M4 API/WS/analytics
 - [ ] M5 web
