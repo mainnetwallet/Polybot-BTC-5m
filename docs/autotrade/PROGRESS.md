@@ -23,18 +23,19 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
   - [x] components/autotrade/GuardPanel, DecisionFeed, SettingsForm, TradeHistory; pages/AutoTrade.tsx composes all sections (tsc clean)
   - [x] analytics breakdown on web (additive Auto Trade section, existing numbers untouched)
   - [x] build: `npm run build`, backend/app/static replaced with frontend/dist (rm -rf static; cp -r dist static)
-- [ ] M6 desktop (IN PROGRESS)
+- [x] M6 desktop
   - [x] bot-client.js (slim keeps `autotrade`; autoStart/autoStop/autoSell/autoDecisions), main.js IPC + `view` config, preload bridge
-  - [ ] renderer: tab strip (One-tap | Auto Trade), Auto Trade view, styles
-  - [ ] dev mock server + selftest, desktop/README
+  - [x] renderer: tab strip (One-tap | Auto Trade, remembered in config `view`), Auto Trade view (chip, own Start/Stop with arm-click + live phrase, window bar, ask/bid band, position + Sell, decision feed), styles
+  - [x] dev mock server (autotrade endpoints + /mock/seek) + selftest (`NODE_PATH=<dir with ws> node dev/selftest.js` passes), desktop/README
+  - note: the compact WS `autotrade` object has no guard details, so the desktop tab shows status, band, position and the decision feed; the full guard panel and the settings form are web + Android only
 - [ ] M7 Android
 - [ ] M8 docs
 - [ ] M9 regression
 
 ## Last completed step
-M5 complete: page, components, analytics breakdown, bundle rebuilt into backend/app/static. Backend suite green.
+M6 complete: desktop tab strip + Auto Trade view, mock server + selftest, README. Backend suite green, desktop selftest green.
 ## Next step
-M6 desktop (continue): renderer/index.html (tabs + #viewAuto), renderer/app.js (renderAuto, decisions polling), renderer/style.css, dev/mock-server.js + dev/selftest.js, desktop/README.md. Then M7 Android.
+M7 Android: data/model/Models.kt (+ fixture json under src/test/resources), data/net/ApiClient.kt (autotrade state/settings/trades/decisions, start/stop/sell-all), new ui/autotrade/{AutoTradeViewModel,AutoTradeScreen}.kt, nav entry in ui/main/PolyBottomBar.kt + MainScaffold.kt (bar is full: make it scroll or add an overflow, keep every existing item), unit tests (model parsing from fixture, ViewModel logic, settings validation). Read android/ first; check if Gradle can run offline here, otherwise review carefully so the CI android workflow stays green.
 API used by M5-M7: GET state|settings|trades|decisions, PATCH settings, POST settings/reset|start|stop|sell-all (all under /api/autotrade). State has running, status (STOPPED, STOPPED_POSITION_OPEN, IN_POSITION, WAITING_FOR_WINDOW, ARMED, BLOCKED), reason, position, quotes, guards.
 ## Decisions & open questions
 See SPEC.md.
