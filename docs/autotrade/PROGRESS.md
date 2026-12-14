@@ -20,7 +20,8 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
   - [x] types.ts, client.ts `api.autotrade.*`, lib/autotrade.ts (reasons, settings schema, validation), IconAutoTrade, nav entry + route (stub page)
   - [x] hooks/useAutoTrade.ts (polls state 1 s, decisions 2 s, trades 10 s + on dataVersion; start/stop/sellAll/save/reset)
   - [x] components/autotrade/AutoTradeHeader (own Start/Stop, status chip, start confirm, live phrase), LivePanel (countdown, window bar, ask/bid band), PositionCard
-  - [ ] components/autotrade/GuardPanel, DecisionFeed, SettingsForm, TradeHistory; pages/AutoTrade.tsx composing them; analytics breakdown on web
+  - [x] components/autotrade/GuardPanel, DecisionFeed, SettingsForm, TradeHistory; pages/AutoTrade.tsx composes all sections (tsc clean)
+  - [ ] analytics breakdown on web (autotrade filter, backend key `autotrade` already exists)
   - [ ] build: `npm run build`, then replace backend/app/static with frontend/dist (index.html + assets/, remove old hashed assets)
 - [ ] M6 desktop
 - [ ] M7 Android
@@ -28,9 +29,9 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
 - [ ] M9 regression
 
 ## Last completed step
-M4: API, WebSocket object, analytics breakdown, API tests. Full backend suite green (without tests/test_api.py).
+M5: all Auto Trade page components written and composed, `tsc --noEmit` clean. Backend suite green (re-run at resume).
 ## Next step
-M5: frontend/src/lib/navigation.ts (page type, nav, meta), components/Sidebar.tsx, App.tsx, pages/AutoTrade.tsx + components/autotrade/, types and API calls, analytics breakdown on the web; then `npm ci && npm run build` (follow how backend/app/static is built).
+M5: (1) analytics breakdown on web (frontend/src/pages/Analytics.tsx), (2) `npm run build` and sync backend/app/static with frontend/dist following the repo convention, then M6 desktop.
 API used by M5-M7: GET state|settings|trades|decisions, PATCH settings, POST settings/reset|start|stop|sell-all (all under /api/autotrade). State has running, status (STOPPED, STOPPED_POSITION_OPEN, IN_POSITION, WAITING_FOR_WINDOW, ARMED, BLOCKED), reason, position, quotes, guards.
 ## Decisions & open questions
 See SPEC.md.
