@@ -230,6 +230,7 @@ class BotPort:
         sold = any(r.filled_size > 0 for r in results)
         if sold:
             self._sell_failures = 0
+            self._pnl_at = 0.0  # judge the daily loss again before any new buy
             self._next_sell_at = 0.0
             self.last_error = None
             bot._schedule_broadcast()

@@ -42,6 +42,7 @@ Full PR review: fixed buy guard and global daily loss stop with Auto Trade alone
 Then (owner request): stop-loss default 30% on backend, web, Android, .env.example and the filter report.
 Then (owner request): stop-loss default lowered to 15%; web static bundle rebuilt.
 Then (owner request): min history 2 s, crash guard 0.10 / 5 s, jump minimum 0.05.
+Then (owner request): Auto Trade daily loss limit 1 USDC; the limit is re-judged right after a sell.
 ## Next step
 Owner: (1) start the backend + dashboard in PAPER mode, open the Auto Trade page on web / desktop / the Android APK from the PR's CI run and press Start for a few markets; (2) look at the decision feed and the guard panel; (3) after a few hundred rounds run scripts/autotrade_filter_report.py and tune the AT_* numbers; (4) merge the PR when happy. Nothing else is pending.
 ## Decisions & open questions
@@ -52,7 +53,7 @@ See SPEC.md.
 ## How to run tests
 cd backend && python -m pytest -q ; cd frontend && npm ci && npm run build ; cd android && ./gradlew testDebugUnitTest
 ## Known issues
-- Open for the owner: the desktop tab has no guard panel, settings form or trade history; the flip block lasts 30 s (lookback) although the spec text says 15 s; AT_MAX_DAILY_LOSS defaults to no cap.
+- Open for the owner: the desktop tab has no guard panel, settings form or trade history; the flip block lasts 30 s (lookback) although the spec text says 15 s; AT_MAX_DAILY_LOSS defaults to 1 USDC.
 - Gradle/Android SDK cannot run in the cloud sandbox (services.gradle.org, maven and google are blocked): the Kotlin is reviewed by hand, CI is the first compile.
 - Main-bot Stop in live mode calls cancel_live_orders() for ALL open live orders, auto ones included (auto orders are FOK/FAK, so normally nothing rests). Documented, not changed.
 - tests/test_api.py was run on 2026-12-15 in a later cloud session and passed; the rest of the backend suite passed too. The GitHub workflows seen on PR #34 build Android and desktop only, so run pytest by hand.

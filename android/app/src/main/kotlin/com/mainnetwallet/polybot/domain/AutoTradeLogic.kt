@@ -181,7 +181,7 @@ object AutoTradeSpec {
         "trade_amount_usdc" to JsonPrimitive(2.0),
         "stop_loss_pct" to JsonPrimitive(15.0),
         "max_entries_per_market" to JsonPrimitive(0),
-        "max_daily_loss" to JsonPrimitive(0.0),
+        "max_daily_loss" to JsonPrimitive(1.0),
         "min_gap_usd" to JsonPrimitive(0.0),
         "min_history_seconds" to JsonPrimitive(2.0),
         "crash_guard_enabled" to JsonPrimitive(true),

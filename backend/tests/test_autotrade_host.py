@@ -254,3 +254,20 @@ async def test_stop_loss_sells_through_the_real_order_path():
     await _step(bot, market)
     assert bot._autotrade_port.position(market.market_id) is None
     assert [o.status for o in _orders()] == ["FILLED", "FILLED"]
+
+
+@pytest.mark.parametrize("exit_bid,buys_again", [(0.75, True), (0.40, False)])
+async def test_default_daily_loss_limit_of_1_usdc(exit_bid, buys_again):
+    market = make_market(remaining=90)
+    bot = _bot(market)
+    await bot.start_autotrade()
+    _quote(bot, market, 0.91, 0.90)
+    await _step(bot, market)
+    _quote(bot, market, exit_bid + 0.01, exit_bid)  # stop-loss: about 0.35 or 1.12 USDC lost
+    await _step(bot, market)
+    bot._autotrade_port._next_buy_at = 0.0
+    _quote(bot, market, 0.91, 0.90)
+    await _step(bot, market)
+    assert len(_orders()) == (3 if buys_again else 2)
+    if not buys_again:
+        assert bot.autotrade.last.reason == "DAILY_LIMIT"
