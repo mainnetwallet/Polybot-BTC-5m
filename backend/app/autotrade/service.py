@@ -107,11 +107,11 @@ class AutoTradeService:
                 self._recorder(market_id, now, seconds_left, decision)
             if held is not None:
                 if seconds_left > 0 and held.shares > 0 and not held.pending:
-                    why = exit_reason(bids.get(held.side), held.avg_cost, cfg)
+                    why = exit_reason(bids.get(held.side), held.avg_cost, cfg, seconds_left)
                     if why:
                         await self._port.sell(market_id, held.side, why)
             elif decision.buy:
-                await self._port.buy(market_id, decision.side, cfg.trade_amount_usdc, cfg.max_ask)
+                await self._port.buy(market_id, decision.side, cfg.trade_amount_usdc, cfg.max_ask_at(seconds_left))
                 after = self._port.position(market_id)
                 if after is not None:  # a rejected buy leaves nothing and is not an entry
                     self.entries += 1

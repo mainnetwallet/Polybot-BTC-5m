@@ -30,6 +30,12 @@ class AutoTradeConfig(BaseModel):
     reentry_min_ask: float = Field(0.87, ge=0.01, le=0.98)
     max_ask: float = Field(0.94, ge=0.02, le=0.98)
     sell_price: float = Field(0.98, ge=0.03, le=0.99)
+    # Early phase: while seconds_left > early_seconds (up to window_seconds) the band and the sell price
+    # below apply instead of the ones above. early_seconds 0 = no early phase.
+    early_seconds: int = Field(50, ge=0, le=299)
+    early_min_ask: float = Field(0.87, ge=0.01, le=0.98)
+    early_max_ask: float = Field(0.93, ge=0.02, le=0.98)
+    early_sell_price: float = Field(0.96, ge=0.03, le=0.99)
     trade_amount_usdc: float = Field(2.0, gt=0, le=100000)
     stop_loss_pct: float = Field(15.0, ge=0, le=99)
     max_entries_per_market: int = Field(0, ge=0, le=1000)
@@ -76,11 +82,28 @@ class AutoTradeConfig(BaseModel):
             raise ValueError("entry_min_ask and reentry_min_ask must be below max_ask")
         if not self.max_ask < self.sell_price:
             raise ValueError("max_ask must be below sell_price")
+        if not self.early_min_ask < self.early_max_ask < self.early_sell_price:
+            raise ValueError("early_min_ask must be below early_max_ask, which must be below early_sell_price")
         if self.min_seconds_left >= self.window_seconds:
             raise ValueError("min_seconds_left must be below window_seconds")
         if self.vol_short_seconds >= self.vol_long_seconds:
             raise ValueError("vol_short_seconds must be below vol_long_seconds")
         return self
+
+    # ---- phase helpers: seconds_left None = the normal (late) values
+    def is_early(self, seconds_left: float | None) -> bool:
+        return seconds_left is not None and self.early_seconds > 0 and seconds_left > self.early_seconds
+
+    def min_ask_at(self, completed_cycles: int, seconds_left: float | None = None) -> float:
+        if self.is_early(seconds_left):
+            return self.early_min_ask
+        return self.reentry_min_ask if completed_cycles > 0 else self.entry_min_ask
+
+    def max_ask_at(self, seconds_left: float | None = None) -> float:
+        return self.early_max_ask if self.is_early(seconds_left) else self.max_ask
+
+    def sell_price_at(self, seconds_left: float | None = None) -> float:
+        return self.early_sell_price if self.is_early(seconds_left) else self.sell_price
 
 
 class AutoTradeEnv(AutoTradeConfig, BaseSettings):

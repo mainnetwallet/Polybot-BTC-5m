@@ -29,17 +29,35 @@ def flat(ask, seconds=8):
 
 
 @pytest.mark.parametrize("ask,left,reason", [
-    (0.91, 120, "OUTSIDE_WINDOW"), (0.90, 100, "OK_BUY"), (0.899, 100, "ASK_BELOW_MIN"), (0.94, 60, "OK_BUY"),
-    (0.941, 60, "ASK_ABOVE_MAX"), (0.95, 60, "ASK_ABOVE_MAX"), (0.92, 0, "OUTSIDE_WINDOW"),
+    (0.91, 120, "OUTSIDE_WINDOW"), (0.92, 0, "OUTSIDE_WINDOW"),
+    # late phase (50 s and below): first entry 0.90 .. 0.94
+    (0.90, 40, "OK_BUY"), (0.899, 40, "ASK_BELOW_MIN"), (0.94, 40, "OK_BUY"),
+    (0.941, 40, "ASK_ABOVE_MAX"), (0.95, 40, "ASK_ABOVE_MAX"), (0.90, 50, "OK_BUY"), (0.87, 50, "ASK_BELOW_MIN"),
 ])
 def test_window_and_band(ask, left, reason):
     assert run(flat(ask), seconds_left=left).reason == reason
 
 
+@pytest.mark.parametrize("ask,left,reason", [
+    # early phase (above 50 s up to 100 s): 0.87 .. 0.93, for the first entry and every re-entry
+    (0.87, 100, "OK_BUY"), (0.869, 100, "ASK_BELOW_MIN"), (0.93, 100, "OK_BUY"), (0.931, 100, "ASK_ABOVE_MAX"),
+    (0.94, 60, "ASK_ABOVE_MAX"), (0.87, 50.5, "OK_BUY"), (0.90, 75, "OK_BUY"),
+])
+@pytest.mark.parametrize("cycles", [0, 1])
+def test_early_band(ask, left, reason, cycles):
+    assert run(flat(ask), seconds_left=left, completed_cycles=cycles).reason == reason
+
+
+def test_early_phase_can_be_switched_off():
+    cfg = AutoTradeConfig(early_seconds=0)
+    assert run(flat(0.88), cfg, seconds_left=80).reason == "ASK_BELOW_MIN"
+    assert run(flat(0.94), cfg, seconds_left=80).reason == "OK_BUY"
+
+
 @pytest.mark.parametrize("cycles", [1, 2, 7])
-def test_reentry_min(cycles):
-    assert run(flat(0.87), completed_cycles=cycles).reason == "OK_BUY"
-    assert run(flat(0.869), completed_cycles=cycles).reason == "ASK_BELOW_MIN"
+def test_reentry_min(cycles):  # late phase: first entry 0.90, re-entry 0.87
+    assert run(flat(0.87), seconds_left=40, completed_cycles=cycles).reason == "OK_BUY"
+    assert run(flat(0.869), seconds_left=40, completed_cycles=cycles).reason == "ASK_BELOW_MIN"
 
 
 @pytest.mark.parametrize("flag,reason", [
@@ -125,6 +143,8 @@ def test_btc_view_has_ratio_on_one_second_ticks():
 def test_exit():
     cfg = AutoTradeConfig(stop_loss_pct=0)  # switched off
     assert exit_reason(0.98, 0.91, cfg) == "TAKE_PROFIT"
+    assert exit_reason(0.96, 0.90, cfg, 60) == "TAKE_PROFIT" and exit_reason(0.959, 0.90, cfg, 60) is None  # early: 0.96
+    assert exit_reason(0.96, 0.90, cfg, 50) is None and exit_reason(0.98, 0.90, cfg, 50) == "TAKE_PROFIT"  # late: 0.98
     assert exit_reason(0.979, 0.91, cfg) is None
     assert exit_reason(0.40, 0.91, cfg) is None
 

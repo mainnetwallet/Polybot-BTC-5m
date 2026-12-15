@@ -54,7 +54,7 @@ class FeatureLog:
                     continue
                 would_buy = (
                     cfg.min_seconds_left < seconds_left <= cfg.window_seconds
-                    and cfg.entry_min_ask - EPS <= m["ask"] <= cfg.max_ask + EPS
+                    and cfg.min_ask_at(0, seconds_left) - EPS <= m["ask"] <= cfg.max_ask_at(seconds_left) + EPS
                 )
                 rows.append({
                     "timestamp": _stamp(now), "market_id": market_id, "seconds_left": round(seconds_left, 1),

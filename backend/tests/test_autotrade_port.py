@@ -14,7 +14,7 @@ from app.autotrade.config import AutoTradeConfig
 class FakeBot:
     def __init__(self, sell_results=None, balance=100.0):
         self._mode = "paper"
-        self._market = SimpleNamespace(market_id="m1")
+        self._market = SimpleNamespace(market_id="m1", remaining_seconds=lambda: 30.0)
         self.autotrade_settings = SimpleNamespace(get=lambda: AutoTradeConfig())
         self.runtime = SimpleNamespace(get=lambda: SimpleNamespace(sell_floor_tolerance_ticks=1))
         self.data = SimpleNamespace(books=None)
@@ -97,6 +97,14 @@ async def test_take_profit_has_a_floor_and_other_sells_do_not():
     floor, manual = bot.sell_calls
     assert floor == pytest.approx(AutoTradeConfig().sell_price - host.SELL_TICK)
     assert manual is None
+
+
+async def test_take_profit_floor_follows_the_phase():
+    bot = FakeBot(sell_results=_filled())
+    bot._market.remaining_seconds = lambda: 80.0  # early phase: sell price 0.96
+    port, _ = _port(bot)
+    await port.sell("m1", "UP", "TAKE_PROFIT")
+    assert bot.sell_calls == [pytest.approx(AutoTradeConfig().early_sell_price - host.SELL_TICK)]
 
 
 async def test_sell_for_another_market_is_ignored():

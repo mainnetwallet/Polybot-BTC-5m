@@ -195,7 +195,7 @@ class BotPort:
                 return
             result = await bot.orders.auto_buy(
                 market, bot.data.books, bot._mode, bot.runtime.get(), side, notional, max_price,
-                min_price=min_ask_for(bot.autotrade.cycles, bot.autotrade_settings.get()),
+                min_price=min_ask_for(bot.autotrade.cycles, bot.autotrade_settings.get(), market.remaining_seconds()),
             )
         except Exception as exc:  # never let an order problem escape into the book-event path
             logger.exception("auto trade buy failed")
@@ -224,7 +224,7 @@ class BotPort:
         main = bot.runtime.get()
         floor = None
         if reason == "TAKE_PROFIT":
-            floor = round(cfg.sell_price - main.sell_floor_tolerance_ticks * SELL_TICK, 6)
+            floor = round(cfg.sell_price_at(market.remaining_seconds()) - main.sell_floor_tolerance_ticks * SELL_TICK, 6)
         results = await self._sell(bot, market, main, side, floor)
         await self.refresh(market_id, force=True)
         sold = any(r.filled_size > 0 for r in results)

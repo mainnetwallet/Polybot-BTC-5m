@@ -39,13 +39,14 @@ class Decision:
         return self.reason == "OK_BUY"
 
 
-def min_ask_for(completed_cycles: int, cfg: AutoTradeConfig) -> float:
-    return cfg.reentry_min_ask if completed_cycles > 0 else cfg.entry_min_ask
+def min_ask_for(completed_cycles: int, cfg: AutoTradeConfig, seconds_left: float | None = None) -> float:
+    return cfg.min_ask_at(completed_cycles, seconds_left)
 
 
 def decide(state: MarketState, snap: Snapshot, cfg: AutoTradeConfig) -> Decision:
     """Call after state.observe(). The only mutation is each side's last_veto (the "wait until calm" rule)."""
-    min_ask = min_ask_for(snap.completed_cycles, cfg)
+    min_ask = min_ask_for(snap.completed_cycles, cfg, snap.seconds_left)
+    max_ask = cfg.max_ask_at(snap.seconds_left)
     now = snap.now
     results: dict[str, tuple[str, float]] = {}
     metrics: dict[str, dict] = {}
@@ -62,7 +63,7 @@ def decide(state: MarketState, snap: Snapshot, cfg: AutoTradeConfig) -> Decision
             results[side] = ("NO_HISTORY", 0.0)
             metrics[side].update(vetoes=[], reason="NO_HISTORY")
             continue
-        band = min_ask - EPS <= ask <= cfg.max_ask + EPS
+        band = min_ask - EPS <= ask <= max_ask + EPS
         if band:
             in_band.append(side)
         history = now - me.samples[0][0]
@@ -70,7 +71,7 @@ def decide(state: MarketState, snap: Snapshot, cfg: AutoTradeConfig) -> Decision
         if veto:
             me.last_veto = now
         if not band:
-            reason = "ASK_ABOVE_MAX" if ask > cfg.max_ask else "ASK_BELOW_MIN"
+            reason = "ASK_ABOVE_MAX" if ask > max_ask else "ASK_BELOW_MIN"
         elif history < cfg.min_history_seconds - EPS:
             reason = "NO_HISTORY"
         elif veto:
@@ -115,10 +116,12 @@ def _calm(me, now: float, cfg: AutoTradeConfig) -> bool:
     return max(asks) - min(asks) <= cfg.calm_range + EPS
 
 
-def exit_reason(best_bid: float | None, avg_cost: float | None, cfg: AutoTradeConfig) -> str | None:
+def exit_reason(
+    best_bid: float | None, avg_cost: float | None, cfg: AutoTradeConfig, seconds_left: float | None = None
+) -> str | None:
     if best_bid is None:
         return None
-    if best_bid >= cfg.sell_price - EPS:
+    if best_bid >= cfg.sell_price_at(seconds_left) - EPS:
         return "TAKE_PROFIT"
     if cfg.stop_loss_pct > 0 and avg_cost and best_bid <= avg_cost * (1 - cfg.stop_loss_pct / 100) + EPS:
         return "STOP_LOSS"
