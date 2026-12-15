@@ -10,7 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The fixtures are real output of /api/autotrade/* (backend/tests/test_autotrade_api.py harness, paper mode). */
+/** The fixtures are real output of the /api/autotrade endpoints (backend/tests/test_autotrade_api.py harness, paper mode). */
 class AutoTradeModelsTest {
     private fun state(name: String) = AppJson.decodeFromString(AutoTradeState.serializer(), Fixtures.text(name))
 
