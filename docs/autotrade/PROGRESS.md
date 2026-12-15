@@ -51,4 +51,4 @@ cd backend && python -m pytest -q ; cd frontend && npm ci && npm run build ; cd 
 ## Known issues
 - Gradle/Android SDK cannot run in the cloud sandbox (services.gradle.org, maven and google are blocked): the Kotlin is reviewed by hand, CI is the first compile.
 - Main-bot Stop in live mode calls cancel_live_orders() for ALL open live orders, auto ones included (auto orders are FOK/FAK, so normally nothing rests). Documented, not changed.
-- tests/test_api.py cannot run in the cloud sandbox (app startup reaches clob.polymarket.com, host blocked): run it on a normal machine / CI.
+- tests/test_api.py was run on 2026-12-15 in a later cloud session and passed; the rest of the backend suite passed too. The GitHub workflows seen on PR #34 build Android and desktop only, so run pytest by hand.
