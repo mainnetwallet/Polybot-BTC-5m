@@ -2898,6 +2898,7 @@ class TradingBot:
                     "closed_at": iso_z(p.closed_at),
                 }
                 for p in positions
+                if p.tag != AUTO_TAG  # Auto Trade shows its position on its own page
             ]
             # Shares the operator can sell right now: only the live market, only while the bot runs.
             sellable_rows: list[dict] = []

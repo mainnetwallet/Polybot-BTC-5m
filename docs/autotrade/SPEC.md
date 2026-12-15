@@ -65,3 +65,9 @@ M0 recon+docs, M1 config, M2 pure engine+tests, M3 bot integration, M3b feature 
 - Cycle / entry counters are in memory: after a restart mid-market the next entry uses the stricter first-entry min ask.
 - A rejected buy is not an entry.
 - Android: the bottom bar gets a sixth item (label "Auto", the page title says Auto Trade) instead of an overflow, so no existing tab moves; an amber dot shows while an Auto Trade position is open. The top bar keeps the main engine controls and kill switch on every tab; the Auto Trade page has its own Start/Stop under the header and says so. The page polls `/api/autotrade/*` every second while visible (the WebSocket `autotrade` object only drives the tab dot).
+
+Added by the full PR review (2026-12-15):
+- The buy-guard breaker is judged while either system runs.
+- The global MAX_DAILY_LOSS stop also blocks Auto Trade buys when the STAGE trades have hit it. Auto Trade's own losses count only toward AT_MAX_DAILY_LOSS (default 0 = no cap of its own).
+- An Auto Trade buy is not sent if the ask has already fallen below the entry minimum.
+- The main dashboard's open positions leave Auto Trade out (its page shows them); order history labels its orders Auto.

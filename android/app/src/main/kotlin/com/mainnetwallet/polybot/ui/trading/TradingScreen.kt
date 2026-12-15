@@ -598,7 +598,7 @@ private fun OrderRowItem(order: OrderRow, onClick: () -> Unit) {
                     )
                     SidePill(order.side)
                     if (order.stage != null) {
-                        Text(if (order.stage == TAP_STAGE) "TAP" else "S${order.stage}", style = Mono.small, color = scheme.onSurfaceVariant)
+                        Text(if (order.stage == TAP_STAGE) "TAP" else if (order.stage == 8) "AUTO" else "S${order.stage}", style = Mono.small, color = scheme.onSurfaceVariant)
                     }
                     // A buy that went through the order proxy gets a tag (direct / paper orders get none).
                     if (order.route == "proxy") ToneChip("PROXY", Tone.Info)

@@ -38,7 +38,7 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
 - [x] M9 regression: backend pytest green, `npm ci && npm run build` green and identical to backend/app/static, Android CI green (lint, 206+ unit tests, release APK), desktop selftest green. Paper-mode behaviour is covered by the integration tests (tests/test_autotrade_host.py, test_autotrade_api.py); a manual full-stack smoke test and a look at the Android UI on a device were NOT possible in the cloud sandbox (Polymarket host blocked, no emulator): owner to try Auto Trade in paper mode once
 
 ## Last completed step
-M9: all automated suites green (backend, web build, Android CI, desktop selftest). PR marked ready for review (not merged).
+Full PR review: fixed buy guard and global daily loss stop with Auto Trade alone, live reconcile while Auto Trade is active, entry floor at order time, paper reset while running, Auto Trade rows on the main pages (tests in tests/test_autotrade_host.py).
 ## Next step
 Owner: (1) start the backend + dashboard in PAPER mode, open the Auto Trade page on web / desktop / the Android APK from the PR's CI run and press Start for a few markets; (2) look at the decision feed and the guard panel; (3) after a few hundred rounds run scripts/autotrade_filter_report.py and tune the AT_* numbers; (4) merge the PR when happy. Nothing else is pending.
 ## Decisions & open questions
@@ -49,6 +49,7 @@ See SPEC.md.
 ## How to run tests
 cd backend && python -m pytest -q ; cd frontend && npm ci && npm run build ; cd android && ./gradlew testDebugUnitTest
 ## Known issues
+- Open for the owner: the desktop tab has no guard panel, settings form or trade history; the flip block lasts 30 s (lookback) although the spec text says 15 s; AT_MAX_DAILY_LOSS defaults to no cap.
 - Gradle/Android SDK cannot run in the cloud sandbox (services.gradle.org, maven and google are blocked): the Kotlin is reviewed by hand, CI is the first compile.
 - Main-bot Stop in live mode calls cancel_live_orders() for ALL open live orders, auto ones included (auto orders are FOK/FAK, so normally nothing rests). Documented, not changed.
 - tests/test_api.py was run on 2026-12-15 in a later cloud session and passed; the rest of the backend suite passed too. The GitHub workflows seen on PR #34 build Android and desktop only, so run pytest by hand.

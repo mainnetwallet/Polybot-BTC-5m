@@ -232,3 +232,13 @@ async def test_paper_reset_is_refused_while_auto_trade_runs():
     bot.autotrade.start()
     with pytest.raises(BotError):
         await bot.reset_paper_account(10.0)
+
+
+async def test_main_dashboard_positions_leave_auto_trade_out():
+    market = make_market(remaining=90)
+    bot = _bot(market)
+    await bot.start_autotrade()
+    _quote(bot, market, 0.91, 0.90)
+    await _step(bot, market)
+    assert bot._autotrade_port.position(market.market_id) is not None
+    assert [p for p in (await bot.snapshot())["positions"] if p["tag"] == AUTO_TAG] == []
