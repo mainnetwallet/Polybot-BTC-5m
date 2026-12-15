@@ -142,6 +142,20 @@ A manual buy button next to the BTC tape chart (dashboard) and under the odds (A
 - **Needs the bot RUNNING.** The kill switch, a stale or missing order book and the balance check still apply. It ignores the buy-guard switch because it is a manual buy.
 - API: `POST /api/orders/tap-buy` (`market_id`, `side`, `amount`, optional `request_id`).
 
+## Auto Trade
+
+A separate auto-trading system for the last seconds of each 5-minute market. It has its **own page, own Start / Stop, own settings and own positions** (web dashboard, desktop window and Android app) and does not change stages 0-3, one-tap buy, Telegram or analytics numbers. Full rules: [docs/autotrade/SPEC.md](docs/autotrade/SPEC.md). Prices are USDC per share (`0.90` = 90 cents).
+
+- **Entry.** In the last `AT_WINDOW_SECONDS` (100) it buys the moment a side's best ask is inside `[min, AT_MAX_ASK]`: min is `AT_ENTRY_MIN_ASK` (0.90) for the first buy of a market and `AT_REENTRY_MIN_ASK` (0.87) for every re-entry; above `AT_MAX_ASK` (0.94, inclusive) it never buys. Size is `AT_TRADE_AMOUNT_USDC` (2). If both sides qualify at once it buys neither.
+- **Exit.** Sells when the best bid reaches `AT_SELL_PRICE` (0.98) with the same retry behaviour as the take-profit sells; otherwise the shares are held to settlement. `AT_STOP_LOSS_PCT` (0 = off) is optional.
+- **One position at a time.** One open or in-flight position per market; after it is fully sold the bot may buy again if the rules match (unlimited unless `AT_MAX_ENTRIES_PER_MARKET` is set). No top-up of partial fills.
+- **Guards (any one can veto a buy, each can be switched off).** Crash (a side fell 0.05 within 10 s), flip (the other side was at 0.80+ within 30 s), jump (a drop that is large against recent noise), chop (zig-zag price: efficiency ratio and swing count), spread, and BTC confirmation (z-score of the Chainlink gap against volatility, plus a volatility-spike check). After a veto it waits for `AT_CALM_SECONDS` of calm price before buying; with less than `AT_MIN_HISTORY_SECONDS` of history it does not buy. Every skip is recorded with a plain-words reason (the decision feed on the page).
+- **Independent Start / Stop.** Auto Trade is STOPPED after every backend restart and works while the main bot is stopped (and the main bot works while Auto Trade is stopped). Stop means "no new buys": an open Auto Trade position is still sold at the target or settled, and the page shows `STOPPED - 1 position still open` with a Sell button. The kill switch, buy-guard breaker, stale-book check, balance check and daily-loss halts still apply to its buys. The mode cannot be switched while Auto Trade runs.
+- **Isolation.** Its orders and positions carry their own tag (`auto`, stage 8). They do not count toward `MAX_OPEN_POSITIONS`, the duplicate/conflict policies, the stage stop-loss logic, "Sell all" or "Sell all tap"; the page has its own Sell button (`POST /api/autotrade/sell-all`).
+- **Settings.** Every number is an `AT_*` setting (see `.env.example`), editable on the Auto Trade page and saved like the other runtime settings (`Reset to defaults` restores the `.env` values).
+- **API** (same token as the rest): `GET /api/autotrade/state`, `GET|PATCH /api/autotrade/settings`, `POST /api/autotrade/settings/reset`, `POST /api/autotrade/start` (`confirm_live` and `confirmation_phrase` in live mode), `POST /api/autotrade/stop`, `POST /api/autotrade/sell-all`, `GET /api/autotrade/trades`, `GET /api/autotrade/decisions`. A compact `autotrade` object is also part of the WebSocket state push and `GET /api/state`, and `GET /api/analytics` has an additive `autotrade` breakdown.
+- **Paper first.** Run it in paper mode for a few hundred rounds and tune from the report below before any small live size.
+
 ## Tuning Auto Trade filters
 
 While Auto Trade is running it writes `data/autotrade_features.csv` (`AT_FEATURE_LOG_FILE`, empty = off). The guard numbers are starting guesses, so collect a few hundred rounds in paper mode, then run from the repo root:

@@ -28,19 +28,19 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
   - [x] renderer: tab strip (One-tap | Auto Trade, remembered in config `view`), Auto Trade view (chip, own Start/Stop with arm-click + live phrase, window bar, ask/bid band, position + Sell, decision feed), styles
   - [x] dev mock server (autotrade endpoints + /mock/seek) + selftest (`NODE_PATH=<dir with ws> node dev/selftest.js` passes), desktop/README
   - note: the compact WS `autotrade` object has no guard details, so the desktop tab shows status, band, position and the decision feed; the full guard panel and the settings form are web + Android only
-- [ ] M7 Android (in progress)
+- [x] M7 Android (written and reviewed by hand; first compile + `testDebugUnitTest` happen in CI because the sandbox has no Android SDK / Gradle access)
   - [x] data/model/AutoTradeModels.kt, Snapshot.autotrade (additive), BotApi.autoTrade* methods
   - [x] domain/AutoTradeLogic.kt (reason texts, status chip, settings spec + validate + diff), ui/autotrade/AutoTradeViewModel.kt (registered in GraphVmFactory)
   - [x] ui/autotrade/AutoTradeScreen.kt + AutoTradeSections.kt (header with own Start/Stop, live panel, position, guards, decisions, history, settings form), nav entry (Dest.AutoTrade "Auto", 6th bar item, dot while a position is open)
   - [x] fixtures (real backend output: autotrade_*.json, state_autotrade.json) + AutoTradeModelsTest + AutoTradeLogicTest
-  - [ ] AutoTradeViewModelTest (fake transport), android/README note, final review of the Kotlin by hand
-- [ ] M8 docs
+  - [x] AutoTradeViewModelTest (real BotApi/ApiClient on a fake transport), android/README section
+- [x] M8 docs (README "Auto Trade" section, android/README, desktop/README, .env.example comments)
 - [ ] M9 regression
 
 ## Last completed step
-M6 complete: desktop tab strip + Auto Trade view, mock server + selftest, README. Backend suite green, desktop selftest green.
+M7 + M8: Android Auto Trade tab (models, BotApi, pure logic, ViewModel, screen, 6th nav item, fixtures, tests) and the README / android README sections. Backend suite green (tests/test_api.py excluded, needs the network). The Kotlin has NOT been compiled yet (no Android SDK / Gradle access in the sandbox): CI on the PR is the first compile.
 ## Next step
-M7 Android: data/model/Models.kt (+ fixture json under src/test/resources), data/net/ApiClient.kt (autotrade state/settings/trades/decisions, start/stop/sell-all), new ui/autotrade/{AutoTradeViewModel,AutoTradeScreen}.kt, nav entry in ui/main/PolyBottomBar.kt + MainScaffold.kt (bar is full: make it scroll or add an overflow, keep every existing item), unit tests (model parsing from fixture, ViewModel logic, settings validation). Read android/ first; check if Gradle can run offline here, otherwise review carefully so the CI android workflow stays green.
+M9 regression: (1) check the GitHub Actions result of the PR (android job compiles the new Kotlin and runs testDebugUnitTest; fix any compile error first, files: android/app/src/main/kotlin/.../ui/autotrade/*.kt, domain/AutoTradeLogic.kt, data/model/AutoTradeModels.kt, ui/main/MainScaffold.kt); (2) optional BotPort fake-bot tests (host.py 429 backoff, holding cache TTL); (3) run `cd frontend && npm ci && npm run build` and confirm backend/app/static matches the build; (4) paper-mode smoke test (backend + mock market) of start / buy / sell / stop-with-position; (5) mark the PR ready for review (`gh pr ready`), do not merge.
 API used by M5-M7: GET state|settings|trades|decisions, PATCH settings, POST settings/reset|start|stop|sell-all (all under /api/autotrade). State has running, status (STOPPED, STOPPED_POSITION_OPEN, IN_POSITION, WAITING_FOR_WINDOW, ARMED, BLOCKED), reason, position, quotes, guards.
 ## Decisions & open questions
 See SPEC.md.

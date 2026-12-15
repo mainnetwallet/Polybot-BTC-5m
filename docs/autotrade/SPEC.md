@@ -64,3 +64,4 @@ M0 recon+docs, M1 config, M2 pure engine+tests, M3 bot integration, M3b feature 
 - Position tag is `auto` (positions.tag is String(8), "autotrade" does not fit); stage number 8. No migration needed.
 - Cycle / entry counters are in memory: after a restart mid-market the next entry uses the stricter first-entry min ask.
 - A rejected buy is not an entry.
+- Android: the bottom bar gets a sixth item (label "Auto", the page title says Auto Trade) instead of an overflow, so no existing tab moves; an amber dot shows while an Auto Trade position is open. The top bar keeps the main engine controls and kill switch on every tab; the Auto Trade page has its own Start/Stop under the header and says so. The page polls `/api/autotrade/*` every second while visible (the WebSocket `autotrade` object only drives the tab dot).
