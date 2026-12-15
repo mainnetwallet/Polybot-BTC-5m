@@ -71,3 +71,36 @@ def test_nothing_after_expiry():
     port.held = Holding("UP", 2, 0.9)
     tick(svc, 2, 0.99, left=0)
     assert not port.orders
+
+
+def test_early_entry_keeps_the_early_sell_price_after_the_phase_ends():
+    port, svc = make()
+    svc.start()
+    assert tick(svc, 1, 0.88, left=60).buy  # early phase (above 50 s): sell target 0.96
+    assert svc.entry_seconds_left == 60
+    tick(svc, 2, 0.96, left=45)  # now late, bid 0.95: below 0.96, no sell
+    assert port.orders == [("buy", "UP")]
+    tick(svc, 3, 0.97, left=40)  # bid 0.96: the early target still holds
+    assert port.orders == [("buy", "UP"), ("sell", "UP")]
+    tick(svc, 4, 0.50, left=39)  # position closed: the next entry judges its own phase
+    assert svc.entry_seconds_left is None and svc.cycles == 1
+
+
+def test_late_entry_still_sells_at_the_late_price():
+    port, svc = make()
+    svc.start()
+    assert tick(svc, 1, 0.91, left=40).buy
+    tick(svc, 2, 0.97, left=39)  # bid 0.96 is below the late target 0.98
+    assert port.orders == [("buy", "UP")]
+    tick(svc, 3, 0.99, left=38)
+    assert port.orders[-1] == ("sell", "UP")
+
+
+def test_unknown_entry_phase_after_restart_uses_the_current_phase():
+    port, svc = make()
+    svc.start()
+    port.held = Holding("UP", 2, 0.9)  # found open, entry time not known
+    tick(svc, 1, 0.97, left=40)
+    assert not port.orders and svc.sell_phase_seconds(40) == 40
+    tick(svc, 2, 0.97, left=70)  # early now: 0.96 target
+    assert port.orders == [("sell", "UP")]

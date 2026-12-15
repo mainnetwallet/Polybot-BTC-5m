@@ -58,7 +58,7 @@ async def compact(bot) -> dict:
             "entry_price": round(holding.avg_cost, 6),
             "bid": bid,
             "pnl": None if bid is None or not holding.shares else round((bid - holding.avg_cost) * holding.shares, 6),
-            "target": cfg.sell_price_at(seconds_left),
+            "target": cfg.sell_price_at(service.sell_phase_seconds(seconds_left) if same else seconds_left),
             "pending": holding.pending,
         }
     cycles = service.cycles if same else 0

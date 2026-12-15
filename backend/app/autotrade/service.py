@@ -55,6 +55,8 @@ class AutoTradeService:
         self.entries = 0
         self.cycles = 0
         self._held = False  # shares were seen: their disappearance completes a cycle
+        # seconds left when the open position was bought: its sell target follows that phase, not the clock
+        self.entry_seconds_left: float | None = None
         self._lock = asyncio.Lock()
         self.last: Decision | None = None
         self.decisions: deque = deque(maxlen=50)  # (time, reason, side, ask)
@@ -72,6 +74,7 @@ class AutoTradeService:
             self.state.reset(market_id)
             self.entries = self.cycles = 0
             self._held = False
+            self.entry_seconds_left = None
             self.last = None
         cfg = self._config()
         for side, (ask, bid) in quotes.items():
@@ -90,6 +93,7 @@ class AutoTradeService:
                 self._held = True
             elif held is None and self._held:
                 self._held = False
+                self.entry_seconds_left = None
                 self.cycles += 1
             gates = self._port.gates()
             decision = decide(
@@ -107,7 +111,7 @@ class AutoTradeService:
                 self._recorder(market_id, now, seconds_left, decision)
             if held is not None:
                 if seconds_left > 0 and held.shares > 0 and not held.pending:
-                    why = exit_reason(bids.get(held.side), held.avg_cost, cfg, seconds_left)
+                    why = exit_reason(bids.get(held.side), held.avg_cost, cfg, self.sell_phase_seconds(seconds_left))
                     if why:
                         await self._port.sell(market_id, held.side, why)
             elif decision.buy:
@@ -116,7 +120,16 @@ class AutoTradeService:
                 if after is not None:  # a rejected buy leaves nothing and is not an entry
                     self.entries += 1
                     self._held = after.shares > 0
+                    self.entry_seconds_left = seconds_left
             return decision
+
+    def sell_phase_seconds(self, seconds_left: float | None) -> float | None:
+        """Clock value that picks the sell target: the entry's phase while we hold, else the current time.
+
+        A position bought in the early phase keeps the early sell price after the phase ends. After a
+        restart the entry time is unknown, so the current phase is used.
+        """
+        return self.entry_seconds_left if self.entry_seconds_left is not None else seconds_left
 
     def _record(self, now: float, decision: Decision) -> None:
         if self.last is None or (decision.reason, decision.side) != (self.last.reason, self.last.side):

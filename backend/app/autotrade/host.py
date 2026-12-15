@@ -224,7 +224,7 @@ class BotPort:
         main = bot.runtime.get()
         floor = None
         if reason == "TAKE_PROFIT":
-            floor = round(cfg.sell_price_at(market.remaining_seconds()) - main.sell_floor_tolerance_ticks * SELL_TICK, 6)
+            floor = round(cfg.sell_price_at(bot.autotrade.sell_phase_seconds(market.remaining_seconds())) - main.sell_floor_tolerance_ticks * SELL_TICK, 6)
         results = await self._sell(bot, market, main, side, floor)
         await self.refresh(market_id, force=True)
         sold = any(r.filled_size > 0 for r in results)
