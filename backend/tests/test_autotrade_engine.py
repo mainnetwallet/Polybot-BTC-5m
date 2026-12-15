@@ -52,16 +52,22 @@ def test_gates(flag, reason):
 
 
 def test_history_and_both_sides():
-    assert run(flat(0.92, 4)).reason == "NO_HISTORY"
+    assert run(flat(0.92, 1.5)).reason == "NO_HISTORY"
+    assert run(flat(0.92, 2)).reason == "OK_BUY"
     assert run(flat(0.92), down=flat(0.91), spread=0.01).reason == "BOTH_SIDES_QUALIFY"
 
 
-@pytest.mark.parametrize("low", [0.90, 0.88, 0.80])
+@pytest.mark.parametrize("low", [0.85, 0.80])
 def test_crash(low):
-    assert run(flat(0.95) + [low] * 6).reason in ("CRASH_GUARD", "ASK_BELOW_MIN")
-    after = run(flat(0.95) + [0.90] * 6)
-    assert after.reason == "CRASH_GUARD"
-    assert run(flat(0.95) + [0.90] * 50).reason == "OK_BUY"
+    fall = flat(0.95) + [low] * 2
+    assert run(fall + [0.90] * 4).reason == "CRASH_GUARD"
+    assert run(fall + [0.90] * 50).reason == "OK_BUY"
+
+
+def test_crash_needs_a_10_cent_fall_within_5_seconds():
+    only_crash = AutoTradeConfig(jump_guard_enabled=False, chop_guard_enabled=False, calm_seconds=0)
+    assert run(flat(0.95) + [0.86] + [0.90] * 4, only_crash).reason == "OK_BUY"  # 9 cents
+    assert run(flat(0.95) + [0.85] + [0.90] * 4, only_crash).reason == "CRASH_GUARD"
 
 
 def test_slow_drift_is_allowed():
@@ -104,7 +110,8 @@ def test_btc_layers(btc, reason):
 
 def test_jump():
     cfg = AutoTradeConfig(crash_guard_enabled=False)
-    assert run(flat(0.95, 20) + [0.91] * 4, cfg).reason == "JUMP_GUARD"
+    assert run(flat(0.95, 20) + [0.90] * 4, cfg).reason == "JUMP_GUARD"
+    assert run(flat(0.95, 20) + [0.91] * 4, cfg).reason == "OK_BUY"  # 4 cents is under the minimum
     jumpy = [0.93, 0.92] * 20 + [0.90]
     assert run(jumpy, AutoTradeConfig(chop_guard_enabled=False)).reason == "OK_BUY"
 

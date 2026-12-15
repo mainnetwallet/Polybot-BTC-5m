@@ -35,11 +35,11 @@ class AutoTradeConfig(BaseModel):
     max_entries_per_market: int = Field(0, ge=0, le=1000)
     max_daily_loss: float = Field(0.0, ge=0)
     min_gap_usd: float = Field(0.0, ge=0, le=1_000_000)
-    min_history_seconds: float = Field(5.0, ge=0, le=120)
+    min_history_seconds: float = Field(2.0, ge=0, le=120)
 
     crash_guard_enabled: bool = True
-    crash_lookback_seconds: float = Field(10, gt=0, le=120)
-    crash_drop: float = Field(0.05, gt=0, le=1)
+    crash_lookback_seconds: float = Field(5, gt=0, le=120)
+    crash_drop: float = Field(0.10, gt=0, le=1)
     crash_cooldown_seconds: float = Field(10, ge=0, le=300)
 
     flip_guard_enabled: bool = True
@@ -65,7 +65,7 @@ class AutoTradeConfig(BaseModel):
 
     jump_guard_enabled: bool = True
     jump_lookback_seconds: float = Field(3, gt=0, le=60)
-    jump_min_move: float = Field(0.03, gt=0, le=1)
+    jump_min_move: float = Field(0.05, gt=0, le=1)
     jump_z: float = Field(6, ge=0, le=100)
 
     feature_log_file: str = Field("data/autotrade_features.csv", max_length=260)

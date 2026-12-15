@@ -183,10 +183,10 @@ object AutoTradeSpec {
         "max_entries_per_market" to JsonPrimitive(0),
         "max_daily_loss" to JsonPrimitive(0.0),
         "min_gap_usd" to JsonPrimitive(0.0),
-        "min_history_seconds" to JsonPrimitive(5.0),
+        "min_history_seconds" to JsonPrimitive(2.0),
         "crash_guard_enabled" to JsonPrimitive(true),
-        "crash_lookback_seconds" to JsonPrimitive(10.0),
-        "crash_drop" to JsonPrimitive(0.05),
+        "crash_lookback_seconds" to JsonPrimitive(5.0),
+        "crash_drop" to JsonPrimitive(0.1),
         "crash_cooldown_seconds" to JsonPrimitive(10.0),
         "flip_guard_enabled" to JsonPrimitive(true),
         "flip_lookback_seconds" to JsonPrimitive(30.0),
@@ -207,7 +207,7 @@ object AutoTradeSpec {
         "vol_spike_ratio" to JsonPrimitive(2.0),
         "jump_guard_enabled" to JsonPrimitive(true),
         "jump_lookback_seconds" to JsonPrimitive(3.0),
-        "jump_min_move" to JsonPrimitive(0.03),
+        "jump_min_move" to JsonPrimitive(0.05),
         "jump_z" to JsonPrimitive(6.0),
     )
 

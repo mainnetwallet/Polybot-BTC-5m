@@ -184,10 +184,10 @@ export const DEFAULTS: AutoTradeSettings = {
   max_entries_per_market: 0,
   max_daily_loss: 0,
   min_gap_usd: 0,
-  min_history_seconds: 5,
+  min_history_seconds: 2,
   crash_guard_enabled: true,
-  crash_lookback_seconds: 10,
-  crash_drop: 0.05,
+  crash_lookback_seconds: 5,
+  crash_drop: 0.1,
   crash_cooldown_seconds: 10,
   flip_guard_enabled: true,
   flip_lookback_seconds: 30,
@@ -208,7 +208,7 @@ export const DEFAULTS: AutoTradeSettings = {
   vol_spike_ratio: 2,
   jump_guard_enabled: true,
   jump_lookback_seconds: 3,
-  jump_min_move: 0.03,
+  jump_min_move: 0.05,
   jump_z: 6,
 };
 

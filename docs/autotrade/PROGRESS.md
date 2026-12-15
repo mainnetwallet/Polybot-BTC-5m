@@ -41,6 +41,7 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
 Full PR review: fixed buy guard and global daily loss stop with Auto Trade alone, live reconcile while Auto Trade is active, entry floor at order time, paper reset while running, Auto Trade rows on the main pages (tests in tests/test_autotrade_host.py).
 Then (owner request): stop-loss default 30% on backend, web, Android, .env.example and the filter report.
 Then (owner request): stop-loss default lowered to 15%; web static bundle rebuilt.
+Then (owner request): min history 2 s, crash guard 0.10 / 5 s, jump minimum 0.05.
 ## Next step
 Owner: (1) start the backend + dashboard in PAPER mode, open the Auto Trade page on web / desktop / the Android APK from the PR's CI run and press Start for a few markets; (2) look at the decision feed and the guard panel; (3) after a few hundred rounds run scripts/autotrade_filter_report.py and tune the AT_* numbers; (4) merge the PR when happy. Nothing else is pending.
 ## Decisions & open questions
