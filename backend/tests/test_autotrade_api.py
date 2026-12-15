@@ -58,7 +58,7 @@ async def test_sell_all_trades_decisions_and_analytics():
     client = _client(bot)
 
     position = client.get("/api/autotrade/state").json()["position"]
-    assert position["side"] == "UP" and position["shares"] > 0 and position["target"] == 0.98
+    assert position["side"] == "UP" and position["shares"] > 0 and position["target"] == 0.96
 
     await bot.stop_autotrade()
     assert client.get("/api/autotrade/state").json()["status"] == "STOPPED_POSITION_OPEN"

@@ -14,7 +14,7 @@ from app.autotrade.config import AutoTradeConfig
 class FakeBot:
     def __init__(self, sell_results=None, balance=100.0):
         self._mode = "paper"
-        self._market = SimpleNamespace(market_id="m1")
+        self._market = SimpleNamespace(market_id="m1", remaining_seconds=lambda: 30.0)
         self.autotrade_settings = SimpleNamespace(get=lambda: AutoTradeConfig())
         self.runtime = SimpleNamespace(get=lambda: SimpleNamespace(sell_floor_tolerance_ticks=1))
         self.data = SimpleNamespace(books=None)
@@ -22,7 +22,7 @@ class FakeBot:
         self.logs = SimpleNamespace(log=lambda level, source, message, **kw: self.logged.append((level, message)))
         self.sell_calls = []
         self.buy_calls = []
-        self.autotrade = SimpleNamespace(cycles=0)
+        self.autotrade = SimpleNamespace(cycles=0, entry_seconds_left=None, sell_phase_seconds=lambda s: s)
         self._sell_results = sell_results if sell_results is not None else []
         self._balance = balance
         self.orders = SimpleNamespace(auto_sell=self._auto_sell, auto_buy=self._auto_buy)
@@ -97,6 +97,22 @@ async def test_take_profit_has_a_floor_and_other_sells_do_not():
     floor, manual = bot.sell_calls
     assert floor == pytest.approx(AutoTradeConfig().sell_price - host.SELL_TICK)
     assert manual is None
+
+
+async def test_take_profit_floor_follows_the_phase():
+    bot = FakeBot(sell_results=_filled())
+    bot._market.remaining_seconds = lambda: 80.0  # early phase: sell price 0.96
+    port, _ = _port(bot)
+    await port.sell("m1", "UP", "TAKE_PROFIT")
+    assert bot.sell_calls == [pytest.approx(AutoTradeConfig().early_sell_price - host.SELL_TICK)]
+
+
+async def test_take_profit_floor_follows_the_entry_phase_not_the_clock():
+    bot = FakeBot(sell_results=_filled())  # 30 s left now: late phase, but the position was bought at 60 s
+    bot.autotrade = SimpleNamespace(cycles=0, entry_seconds_left=60.0, sell_phase_seconds=lambda s: 60.0)
+    port, _ = _port(bot)
+    await port.sell("m1", "UP", "TAKE_PROFIT")
+    assert bot.sell_calls == [pytest.approx(AutoTradeConfig().early_sell_price - host.SELL_TICK)]
 
 
 async def test_sell_for_another_market_is_ignored():
