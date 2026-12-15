@@ -1476,7 +1476,7 @@ class OrderManager:
 
     async def auto_buy(
         self, market: MarketInfo, books: dict[str, OrderBook], mode: str, config, side: str,
-        notional: float, max_price: float,
+        notional: float, max_price: float, min_price: float = 0.0,
     ) -> OrderResult:
         """One Auto Trade market BUY, never above `max_price`. The caller owns the one-position slot."""
         if market.remaining_seconds() <= 0:
@@ -1489,7 +1489,7 @@ class OrderManager:
             token_id = market.token_for(side)
             book = books.get(token_id)
             ask = book.best_ask if book is not None else None
-            if ask is None or ask <= 0 or ask > max_price + 1e-9:
+            if ask is None or ask <= 0 or ask > max_price + 1e-9 or ask < min_price - 1e-9:
                 return OrderResult(None, side, "BLOCKED", "ask_out_of_range")
             if book.age_ms() > config.stale_data_max_age_ms:
                 return OrderResult(None, side, "BLOCKED", "stale_book")

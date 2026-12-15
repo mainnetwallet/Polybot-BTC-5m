@@ -22,6 +22,7 @@ class FakeBot:
         self.logs = SimpleNamespace(log=lambda level, source, message, **kw: self.logged.append((level, message)))
         self.sell_calls = []
         self.buy_calls = []
+        self.autotrade = SimpleNamespace(cycles=0)
         self._sell_results = sell_results if sell_results is not None else []
         self._balance = balance
         self.orders = SimpleNamespace(auto_sell=self._auto_sell, auto_buy=self._auto_buy)
@@ -30,7 +31,7 @@ class FakeBot:
         self.sell_calls.append(floor)
         return self._sell_results
 
-    async def _auto_buy(self, market, books, mode, main, side, notional, max_price):
+    async def _auto_buy(self, market, books, mode, main, side, notional, max_price, min_price=0.0):
         self.buy_calls.append((side, notional, max_price))
         return SimpleNamespace(status="FILLED", filled_size=2.0, error=None, reason=None)
 

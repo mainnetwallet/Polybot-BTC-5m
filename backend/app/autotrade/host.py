@@ -14,6 +14,7 @@ import time
 from sqlalchemy import func, select
 
 from app.autotrade.config import AutoTradeConfig
+from app.autotrade.engine import min_ask_for
 from app.autotrade.guards import BtcView, btc_view
 from app.autotrade.service import Gates, Holding
 from app.autotrade.state import SIDES
@@ -38,6 +39,7 @@ class BotPort:
         self._dirty: set[tuple[str, str]] = set()
         self._pnl_today: float | None = None
         self._pnl_at = 0.0
+        self._global_halt = False
         self._btc: tuple[int, BtcView] | None = None
         self._next_buy_at = 0.0
         self._next_sell_at = 0.0
@@ -49,6 +51,7 @@ class BotPort:
         return (self._bot._mode, market_id)
 
     def invalidate(self, market_id: str | None = None) -> None:
+        self._pnl_at = 0.0
         for key in list(self._cache):
             if market_id is None or key[1] == market_id:
                 self._dirty.add(key)
@@ -116,17 +119,35 @@ class BotPort:
                 book = bot.data.books.get(token)
                 if book is None or book.age_ms() > limit:
                     stale = True
-        daily = bot._risk_halt_reason is not None or (
+        daily = bot._risk_halt_reason is not None or self._global_halt or (
             cfg.max_daily_loss > 0 and self._pnl_today is not None and self._pnl_today <= -cfg.max_daily_loss
         )
         return Gates(kill_switch=bot._kill_switch, buy_guard_off=bot._buys_off, daily_limit=daily, stale=stale)
 
     async def refresh_pnl(self) -> None:
-        """Realized Auto Trade PnL of today (only read when a daily loss limit is set), at most every 5 s."""
-        if time.monotonic() - self._pnl_at < 5.0:
+        """Re-judge the daily loss limits, at most every 2 s: Auto Trade's own and the global one."""
+        if time.monotonic() - self._pnl_at < 2.0:
             return
+        bot = self._bot
+        main = bot.runtime.get()
+        if bot.autotrade_settings.get().max_daily_loss > 0:
+            self._pnl_today = await asyncio.to_thread(self._read_pnl, bot._mode, bot.portfolio)
+        halted = False
+        if main.max_daily_loss > 0:
+            halted = await asyncio.to_thread(
+                self._read_global_halt, bot._mode, bot.portfolio, bot._marks(),
+                bot.settings.daily_limit_include_unrealized, main.max_daily_loss,
+            )
+        self._global_halt = halted
         self._pnl_at = time.monotonic()
-        self._pnl_today = await asyncio.to_thread(self._read_pnl, self._bot._mode, self._bot.portfolio)
+
+    @staticmethod
+    def _read_global_halt(mode: str, portfolio, marks: dict, include_unrealized: bool, limit: float) -> bool:
+        """The strategy's daily loss stop, computed as the dashboard does (stage trades only)."""
+        with session_scope() as session:
+            unrealized = portfolio.unrealized_pnl(session, mode, marks, include_tap=False)
+            summary = portfolio.pnl_summary(session, mode, unrealized, include_tap=False)
+        return summary["daily_pnl" if include_unrealized else "realized_pnl"] <= -limit + 1e-9
 
     @staticmethod
     def _read_pnl(mode: str, portfolio) -> float:
@@ -173,7 +194,8 @@ class BotPort:
                 self._buy_failed(f"not enough balance: ${balance:.2f} available")
                 return
             result = await bot.orders.auto_buy(
-                market, bot.data.books, bot._mode, bot.runtime.get(), side, notional, max_price
+                market, bot.data.books, bot._mode, bot.runtime.get(), side, notional, max_price,
+                min_price=min_ask_for(bot.autotrade.cycles, bot.autotrade_settings.get()),
             )
         except Exception as exc:  # never let an order problem escape into the book-event path
             logger.exception("auto trade buy failed")

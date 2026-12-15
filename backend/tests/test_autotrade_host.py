@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
+
+import pytest
 
 from sqlalchemy import select
 
@@ -13,7 +16,8 @@ from app.database.session import session_scope
 from app.monitoring.logs import NullPublisher
 from app.portfolio.analytics import AnalyticsService
 from app.portfolio.service import AUTO_STAGE, AUTO_TAG, Portfolio
-from app.services.bot import TradingBot
+from app.risk_manager import buy_guard
+from app.services.bot import BotError, TradingBot
 
 from .helpers import books_for, make_market
 
@@ -185,3 +189,46 @@ async def test_open_position_is_settled_at_expiry_like_any_other():
         closed = bot.portfolio.settle(session, "paper", market.market_id, "UP")
     assert [(p.tag, p.status, p.resolution) for p in closed] == [(AUTO_TAG, "closed", "UP")]
     assert closed[0].realized_pnl > 0
+
+
+async def test_buy_guard_breaker_trips_while_only_auto_trade_runs():
+    market = make_market()
+    bot = _bot(market)
+    trip = SimpleNamespace(code=buy_guard.GAP_GUARD, message="m", value=600.0, limit=500.0, details=())
+    bot._guard_readings = lambda *a: ({buy_guard.GAP_GUARD: trip}, 600.0, None)
+    bot._buy_switch_tick()
+    assert not bot._buys_off  # both stopped: nothing is judged
+    bot.autotrade.start()
+    bot._buy_switch_tick()
+    assert bot._buys_off
+
+
+async def test_global_daily_loss_stop_blocks_auto_trade():
+    market = make_market()
+    bot = _bot(market)
+    limit = bot.runtime.get().max_daily_loss or 1.0
+    with session_scope() as session:
+        bot.runtime.update(session, {"max_daily_loss": limit})
+    bot.portfolio.pnl_summary = lambda *a, **k: {"daily_pnl": -limit, "realized_pnl": -limit}
+    assert not bot._autotrade_port.gates().daily_limit
+    bot.autotrade.start()
+    bot._autotrade_port.invalidate()
+    await bot._autotrade_port.refresh_pnl()
+    assert bot._autotrade_port.gates().daily_limit
+
+
+async def test_auto_buy_never_fills_below_the_entry_minimum():
+    market = make_market()
+    bot = _bot(market)
+    _quote(bot, market, up_ask=0.80, up_bid=0.79)
+    result = await bot.orders.auto_buy(
+        market, bot.data.books, "paper", bot.runtime.get(), "UP", 2.0, 0.94, min_price=0.90
+    )
+    assert result.status == "BLOCKED"
+
+
+async def test_paper_reset_is_refused_while_auto_trade_runs():
+    bot = _bot(make_market())
+    bot.autotrade.start()
+    with pytest.raises(BotError):
+        await bot.reset_paper_account(10.0)

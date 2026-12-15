@@ -529,6 +529,13 @@ class TradingBot:
         except Exception:
             logger.exception("auto trade book hook failed")
 
+    def _autotrade_active(self) -> bool:
+        """Running, or still holding (or waiting on an order for) a position in the live market."""
+        market = self._market
+        return self.autotrade.running or (
+            market is not None and self._autotrade_port.position(market.market_id) is not None
+        )
+
     def _dispatch_autotrade(self) -> None:
         """Wake the Auto Trade worker; events that arrive while it is busy are coalesced into one more pass."""
         self._at_dirty = True
@@ -557,7 +564,7 @@ class TradingBot:
             return  # stopped and nothing to manage: the hot path costs nothing
         cfg = self.autotrade_settings.get()
         await port.refresh(market_id)
-        if cfg.max_daily_loss > 0:
+        if self.autotrade.running:
             await port.refresh_pnl()
         bids: dict[str, float | None] = {}
         for side in AUTO_SIDES:
@@ -605,6 +612,7 @@ class TradingBot:
                 raise BotError("start request was canceled by the kill switch")
             self._autotrade_port.invalidate()
             self.autotrade.start()
+            self._check_buy_guards(self._market, self.runtime.get())  # judge before the first buy
             self.logs.log("INFO", "system", f"auto trade started in {self._mode.upper()} mode", mode=self._mode)
         self._dispatch_autotrade()
         await self._broadcast_state()
@@ -1557,7 +1565,7 @@ class TradingBot:
 
     def _check_buy_guards(self, market: MarketInfo | None, config, gap_inputs: tuple | None = None) -> None:
         """Switch buying off when a guard's limit is crossed. Only while running, only when buying is still on."""
-        if market is None or self._status != "RUNNING":
+        if market is None or (self._status != "RUNNING" and not self.autotrade.running):
             return
         try:
             trips, gap_now, trend_now = self._guard_readings(market, config, gap_inputs)
@@ -1655,7 +1663,7 @@ class TradingBot:
         Auto-resume goes first and the guards right after, in the same tick: if BTC is still past a limit the
         guard trips again at once (new Telegram alert, new wait) and no buy can slip in between.
         """
-        running = self._status == "RUNNING" and self._market is not None
+        running = (self._status == "RUNNING" or self.autotrade.running) and self._market is not None
         if not self._buys_off and not running:
             return
         config = self.runtime.get()
@@ -2393,12 +2401,12 @@ class TradingBot:
                     await self._poll_resolutions()
                 if (
                     self._mode == "live"
-                    and self._status == "RUNNING"
+                    and (self._status == "RUNNING" or self._autotrade_active())
                     and now - self._last_live_reconcile >= 1.0
                 ):
                     self._last_live_reconcile = now
                     await self._reconcile_open_live_orders()
-                if self._mode == "live" and self._status == "RUNNING":
+                if self._mode == "live" and (self._status == "RUNNING" or self._autotrade_active()):
                     # Keep the CLOB HTTP/2 connection open: a stop-loss must not pay a new
                     # TLS handshake because the socket idled out (default keep-alive is 5s).
                     await self.live_engine.keep_connection_warm()
@@ -3307,11 +3315,14 @@ class TradingBot:
     async def reset_paper_account(self, balance: float) -> dict:
         if self._status == "RUNNING":
             raise BotError("stop the bot before resetting the paper account")
+        if self.autotrade.running:
+            raise BotError("stop Auto Trade before resetting the paper account")
         if balance <= 0:
             raise BotError("balance must be positive")
         async with self._lock:
             with session_scope() as session:
                 self.portfolio.reset_paper(session, balance)
+            self._autotrade_port.invalidate()
             self.logs.log(
                 "WARNING",
                 "system",
