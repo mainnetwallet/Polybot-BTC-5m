@@ -242,3 +242,15 @@ async def test_main_dashboard_positions_leave_auto_trade_out():
     await _step(bot, market)
     assert bot._autotrade_port.position(market.market_id) is not None
     assert [p for p in (await bot.snapshot())["positions"] if p["tag"] == AUTO_TAG] == []
+
+
+async def test_stop_loss_sells_through_the_real_order_path():
+    market = make_market(remaining=90)
+    bot = _bot(market)
+    await bot.start_autotrade()
+    _quote(bot, market, 0.91, 0.90)
+    await _step(bot, market)
+    _quote(bot, market, 0.60, 0.59)  # more than 30% below the buy price
+    await _step(bot, market)
+    assert bot._autotrade_port.position(market.market_id) is None
+    assert [o.status for o in _orders()] == ["FILLED", "FILLED"]

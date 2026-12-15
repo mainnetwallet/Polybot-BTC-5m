@@ -55,14 +55,19 @@ def first_entry(rows: list[dict], allows) -> int | None:
 
 
 def trade_pnl(rows: list[dict], index: int, winner: str, sell: float, amount: float, fee_rate: float,
-              fee_exponent: float) -> float:
+              fee_exponent: float, stop_pct: float = 0.0) -> float:
     entry = rows[index]
     ask = float(entry["ask"])
     shares = amount / ask
     cost = amount + shares * taker_fee_per_share(ask, fee_rate, fee_exponent)
     for row in rows[index + 1:]:
-        if row["side"] == entry["side"] and row["bid"] and float(row["bid"]) >= sell - 1e-9:
+        if row["side"] != entry["side"] or not row["bid"]:
+            continue
+        bid = float(row["bid"])
+        if bid >= sell - 1e-9:
             return shares * sell - cost
+        if stop_pct > 0 and bid <= ask * (1 - stop_pct / 100) + 1e-9:
+            return shares * bid - cost  # sold at the bid that was seen, which may be below the stop level
     return (shares if winner == entry["side"] else 0.0) - cost
 
 
@@ -74,7 +79,7 @@ def variants() -> list[tuple[str, object]]:
             ("all filters (as run)", lambda r: r["reason"] == "OK_BUY")]
 
 
-def report(markets, winners, sell: float, amount: float, fee_rate: float, fee_exponent: float) -> dict:
+def report(markets, winners, sell: float, amount: float, fee_rate: float, fee_exponent: float, stop_pct: float = 0.0) -> dict:
     known = {m: rows for m, rows in markets.items() if winners.get(m) in ("UP", "DOWN")}
     results, blocked = {}, {name: [0, 0] for name in FILTERS}  # name -> [losers blocked, winners blocked]
     for name, allows in variants():
@@ -82,13 +87,13 @@ def report(markets, winners, sell: float, amount: float, fee_rate: float, fee_ex
         for market_id, rows in known.items():
             index = first_entry(rows, allows)
             if index is not None:
-                pnl.append(trade_pnl(rows, index, winners[market_id], sell, amount, fee_rate, fee_exponent))
+                pnl.append(trade_pnl(rows, index, winners[market_id], sell, amount, fee_rate, fee_exponent, stop_pct))
         results[name] = (len(pnl), sum(p > 0 for p in pnl), sum(pnl))
     for market_id, rows in known.items():
         index = first_entry(rows, lambda r: True)
         if index is None:
             continue
-        won = trade_pnl(rows, index, winners[market_id], sell, amount, fee_rate, fee_exponent) > 0
+        won = trade_pnl(rows, index, winners[market_id], sell, amount, fee_rate, fee_exponent, stop_pct) > 0
         for name in rows[index]["vetoes"].split("|"):
             if name in blocked:
                 blocked[name][int(won)] += 1
@@ -110,7 +115,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     markets, winners = load(path)
     winners = {**database_winners(settings.database_url), **winners}
-    out = report(markets, winners, args.sell_price, args.amount, settings.paper_fee_rate, settings.paper_fee_exponent)
+    out = report(markets, winners, args.sell_price, args.amount, settings.paper_fee_rate, settings.paper_fee_exponent,
+                 cfg.stop_loss_pct)
     if not out["markets"]:
         print("no logged market has a known winner yet")
         return 1

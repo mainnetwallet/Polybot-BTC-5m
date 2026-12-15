@@ -31,7 +31,7 @@ class AutoTradeConfig(BaseModel):
     max_ask: float = Field(0.94, ge=0.02, le=0.98)
     sell_price: float = Field(0.98, ge=0.03, le=0.99)
     trade_amount_usdc: float = Field(2.0, gt=0, le=100000)
-    stop_loss_pct: float = Field(0.0, ge=0, le=99)
+    stop_loss_pct: float = Field(30.0, ge=0, le=99)
     max_entries_per_market: int = Field(0, ge=0, le=1000)
     max_daily_loss: float = Field(0.0, ge=0)
     min_gap_usd: float = Field(0.0, ge=0, le=1_000_000)

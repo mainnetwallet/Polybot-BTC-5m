@@ -116,7 +116,14 @@ def test_btc_view_has_ratio_on_one_second_ticks():
 
 
 def test_exit():
-    cfg = AutoTradeConfig()
+    cfg = AutoTradeConfig(stop_loss_pct=0)  # switched off
     assert exit_reason(0.98, 0.91, cfg) == "TAKE_PROFIT"
     assert exit_reason(0.979, 0.91, cfg) is None
     assert exit_reason(0.40, 0.91, cfg) is None
+
+
+def test_default_stop_loss_is_30_percent_below_the_buy_price():
+    cfg = AutoTradeConfig()
+    assert exit_reason(0.65, 0.92, cfg) is None
+    assert exit_reason(0.644, 0.92, cfg) == "STOP_LOSS"
+    assert exit_reason(0.50, 0.92, cfg) == "STOP_LOSS"
