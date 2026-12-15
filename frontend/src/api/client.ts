@@ -1,5 +1,9 @@
 import type {
   Analytics,
+  AutoTradeDecision,
+  AutoTradeSettings,
+  AutoTradeState,
+  AutoTradeTrades,
   LogRow,
   Mode,
   OrderRow,
@@ -186,4 +190,22 @@ export const api = {
     request<{ ok: boolean; balance: number; allowance: number | null }>("/api/live/validate", {
       method: "POST",
     }),
+
+  /** Auto Trade: its own system with its own Start / Stop (never touches the main bot's). */
+  autotrade: {
+    state: () => request<AutoTradeState>("/api/autotrade/state"),
+    settings: () => request<AutoTradeSettings>("/api/autotrade/settings"),
+    patchSettings: (changes: Partial<AutoTradeSettings>) =>
+      request<AutoTradeSettings>("/api/autotrade/settings", { method: "PATCH", body: JSON.stringify(changes) }),
+    resetSettings: () => request<AutoTradeSettings>("/api/autotrade/settings/reset", { method: "POST" }),
+    start: (confirmLive = false, phrase = "") =>
+      request<AutoTradeState>("/api/autotrade/start", {
+        method: "POST",
+        body: JSON.stringify({ confirm_live: confirmLive, confirmation_phrase: phrase }),
+      }),
+    stop: () => request<AutoTradeState>("/api/autotrade/stop", { method: "POST" }),
+    sellAll: () => request<AutoTradeState>("/api/autotrade/sell-all", { method: "POST" }),
+    trades: (mode: Mode, limit = 100) => request<AutoTradeTrades>(`/api/autotrade/trades?mode=${mode}&limit=${limit}`),
+    decisions: () => request<AutoTradeDecision[]>("/api/autotrade/decisions"),
+  },
 };

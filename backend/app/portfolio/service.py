@@ -36,10 +36,18 @@ def start_of_day_utc(now: datetime | None = None) -> datetime:
 TAP_STAGE = 9
 TAP_TAG = "tap"
 _TAP_KEY = re.compile(r":s9(?::sell:|$)")
+# Auto Trade is a separate system: stage number 8 in its order keys, its own Position row (tag "auto").
+AUTO_STAGE = 8
+AUTO_TAG = "auto"
+_AUTO_KEY = re.compile(r":s8(?::sell:|$)")
+# Rows the strategy stages and their limits never count.
+_SEPARATE_TAGS = (TAP_TAG, AUTO_TAG)
 
 
 def order_tag(order_key: str | None) -> str:
-    """Position tag an order belongs to: "tap" for one-tap orders, "" for the strategy stages."""
+    """Position tag an order belongs to: "tap" for one-tap orders, "auto" for Auto Trade, "" for the strategy stages."""
+    if _AUTO_KEY.search(order_key or ""):
+        return AUTO_TAG
     return TAP_TAG if _TAP_KEY.search(order_key or "") else ""
 
 
@@ -315,12 +323,12 @@ class Portfolio:
     ) -> float:
         """Compute unrealized PnL from best-bid marks without writing to SQLite.
 
-        `include_tap=False` leaves one-tap positions out (the risk limits only look at the strategy stages)."""
+        `include_tap=False` leaves one-tap and Auto Trade positions out (the risk limits only look at the strategy stages)."""
         positions = session.execute(
             select(Position).where(Position.mode == mode, Position.status == "open")
         ).scalars().all()
         if not include_tap:
-            positions = [p for p in positions if p.tag != TAP_TAG]
+            positions = [p for p in positions if p.tag not in _SEPARATE_TAGS]
         total = 0.0
         for position in positions:
             if market_id is not None and position.market_id != market_id:
@@ -369,7 +377,7 @@ class Portfolio:
                 select(Position).where(Position.mode == mode, Position.status == "open")
             ).scalars().all()
         )
-        return rows if include_tap else [p for p in rows if p.tag != TAP_TAG]
+        return rows if include_tap else [p for p in rows if p.tag not in _SEPARATE_TAGS]
 
     def realized_today(self, session: Session, mode: str, include_tap: bool = True) -> float:
         floor = self.daily_floor(session, mode)
@@ -384,7 +392,7 @@ class Portfolio:
             ),
         )
         if not include_tap:
-            query = query.where(Position.tag != TAP_TAG)
+            query = query.where(Position.tag.not_in(_SEPARATE_TAGS))
         value = session.execute(query).scalar_one()
         return round(float(value), 10)
 
@@ -413,6 +421,8 @@ class Portfolio:
                 Order.order_key.not_like("%:sell:%"),
                 # One-tap buys are manual: they must not eat the max_trades_per_day cap of the strategy.
                 Order.order_key.not_like("%:tap:%"),
+                # Auto Trade is its own system: its buys do not eat the strategy's cap either.
+                Order.order_key.not_like("%:auto:%"),
             )
         ).scalar_one()
         return int(value)

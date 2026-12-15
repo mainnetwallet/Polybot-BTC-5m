@@ -62,6 +62,31 @@ export function Analytics() {
         </div>
       </section>
 
+      {analytics?.autotrade ? (
+        <section className="panel p-5 xl:col-span-12">
+          <div className="mb-4 flex items-center justify-between">
+            <div>
+              <div className="label">Auto Trade</div>
+              <div className="mt-1 text-[14px] font-semibold tracking-tight text-slate-100">Breakdown (included in the numbers above)</div>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-6 sm:grid-cols-4">
+            <Stat label="Closed trades" value={String(analytics.autotrade.closed_trades)} hint="auto positions" />
+            <Stat
+              label="Win rate"
+              value={analytics.autotrade.win_rate != null ? `${(analytics.autotrade.win_rate * 100).toFixed(1)}%` : "—"}
+              hint={`${analytics.autotrade.wins} wins / ${analytics.autotrade.losses} losses`}
+            />
+            <Stat
+              label="Realized PnL"
+              value={fmtSignedUsd(analytics.autotrade.realized_pnl)}
+              tone={analytics.autotrade.realized_pnl >= 0 ? "up" : "down"}
+              hint="Auto Trade only"
+            />
+          </div>
+        </section>
+      ) : null}
+
       <section className="panel p-5 xl:col-span-4">
         <div className="flex items-start justify-between">
           <div>

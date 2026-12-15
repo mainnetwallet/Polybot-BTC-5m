@@ -10,6 +10,7 @@ import { BtcTapeProvider } from "./hooks/BtcTape";
 import { cx } from "./lib/format";
 import { PAGE_META, pageFromHash, type Page } from "./lib/navigation";
 import { Analytics } from "./pages/Analytics";
+import { AutoTrade } from "./pages/AutoTrade";
 import { Logs } from "./pages/Logs";
 import { AuthSplash, Login } from "./pages/Login";
 import { Overview } from "./pages/Overview";
@@ -23,6 +24,8 @@ function PageView({ page }: { page: Page }) {
       return <Strategy />;
     case "trading":
       return <Trading />;
+    case "autotrade":
+      return <AutoTrade />;
     case "analytics":
       return <Analytics />;
     case "settings":

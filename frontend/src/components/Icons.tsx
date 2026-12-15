@@ -25,6 +25,14 @@ export function IconOverview({ size, className }: IconProps) {
   );
 }
 
+export function IconAutoTrade({ size, className }: IconProps) {
+  return (
+    <svg {...svgProps(size)} className={className}>
+      <path d="M13 2.8 5.5 13.2h5.3L10 21.2l8-11h-5.4z" />
+    </svg>
+  );
+}
+
 export function IconStrategy({ size, className }: IconProps) {
   return (
     <svg {...svgProps(size)} className={className}>

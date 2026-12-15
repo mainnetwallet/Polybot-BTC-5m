@@ -30,6 +30,10 @@ const until = async (fn, ms = 5000) => {
   assert.strictEqual(slim({}).hint, null);
   assert.strictEqual(mergeTick({ hint: null, books: {} }, { books: {}, hint }).hint, hint);
   assert.strictEqual(mergeTick({ hint, books: {} }, { books: {} }).hint, hint); // a tick without a hint keeps the last one
+  // the Auto Trade object survives the slim snapshot
+  const autotrade = { running: true, status: 'ARMED' };
+  assert.deepStrictEqual(slim({ autotrade }).autotrade, autotrade);
+  assert.strictEqual(slim({}).autotrade, null);
 
   const mock = spawn('node', ['dev/mock-server.js'], { env: Object.assign({}, process.env, { PORT: '18765', MOCK_TOKEN: 'secret' }), stdio: ['ignore', 'pipe', 'inherit'] });
   let mockOut = '';
@@ -68,6 +72,29 @@ const until = async (fn, ms = 5000) => {
     const r3 = await c.tapBuy({ side: 'UP', amount: 1, minAsk: 0.99 });
     assert.ok(!r3.ok && /lowest share price/.test(r3.error), JSON.stringify(r3));
     console.log('ok  server refusal is passed on:', r3.error);
+
+    // Auto Trade: own Start / Stop, independent of everything else; the object rides on the state frames
+    assert.ok(lastState.autotrade && lastState.autotrade.running === false, 'Auto Trade starts STOPPED');
+    const a1 = await c.autoStart('');
+    assert.ok(a1.ok, JSON.stringify(a1));
+    await until(() => lastState.autotrade && lastState.autotrade.running === true);
+    const dup = await c.autoStop(); // inside the 1 s lock: a second click is ignored
+    assert.strictEqual(dup.error, 'ignored');
+    await sleep(1100);
+    // 60 s before the end = inside the 100 s window: the mock buys one position, one at a time
+    await c.request('POST', '/mock/seek?s=60');
+    await until(() => lastState.autotrade && lastState.autotrade.position && lastState.autotrade.status === 'IN_POSITION');
+    assert.strictEqual(lastState.autotrade.entries, 1);
+    const dec = await c.autoDecisions();
+    assert.ok(dec.ok && dec.decisions.some((d) => d.reason === 'OK_BUY'), JSON.stringify(dec));
+    const a2 = await c.autoStop();
+    assert.ok(a2.ok, JSON.stringify(a2));
+    await until(() => lastState.autotrade.running === false && lastState.autotrade.status === 'STOPPED_POSITION_OPEN');
+    await sleep(1100);
+    const a3 = await c.autoSell();
+    assert.ok(a3.ok, JSON.stringify(a3));
+    await until(() => lastState.autotrade.position === null && lastState.autotrade.status === 'STOPPED');
+    console.log('ok  auto trade: start, one position, stop keeps it, sell frees it; double click ignored');
 
     // keep-alive survives idle > uvicorn timeout? (mock has no timeout; just check warm requests work)
     await sleep(3500);

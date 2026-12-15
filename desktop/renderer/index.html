@@ -63,6 +63,12 @@
       </div>
     </section>
 
+    <!-- view tabs: One-tap buy | Auto Trade (the hero card above stays shared) -->
+    <nav id="tabs" class="tabs" role="tablist">
+      <button class="tab on" id="tabTap" data-view="tap" role="tab" aria-selected="true">One-tap</button>
+      <button class="tab" id="tabAuto" data-view="auto" role="tab" aria-selected="false">Auto Trade<i class="tabdot" id="tabAutoDot" hidden></i></button>
+    </nav>
+
     <!-- one-tap buy -->
     <section id="tap" class="card tap">
       <div class="taphead" id="tapHead">
@@ -96,6 +102,47 @@
         </div>
         <div class="blocked" id="blocked" hidden></div>
       </div>
+    </section>
+
+    <!-- Auto Trade: own Start / Stop, separate from the main bot -->
+    <section id="auto" class="card auto" hidden>
+      <div class="autohead">
+        <span class="chip" id="aChip">STOPPED</span>
+        <span class="pill" id="aMode" hidden></span>
+        <span class="grow"></span>
+        <span class="mono small muted" id="aCycle"></span>
+      </div>
+      <div class="autoreason small ellipsis" id="aReason"></div>
+      <div class="autoctl">
+        <button class="abtn start" id="aToggle">START</button>
+        <button class="abtn sell" id="aSell" hidden>SELL</button>
+      </div>
+      <div class="livephrase" id="aPhraseRow" hidden>
+        <label class="field"><input id="aPhrase" placeholder="Live confirmation phrase" autocomplete="off" spellcheck="false"></label>
+        <div class="dh">Live mode: type the confirmation phrase, then press START again.</div>
+      </div>
+
+      <div class="awin">
+        <div class="bar"><div id="aWinFill"></div></div>
+        <div class="awinrow mono small muted"><span id="aWinText">window</span><span class="grow"></span><span id="aBand">band</span></div>
+      </div>
+
+      <div class="aquotes">
+        <div class="aq" data-aside="UP"><b class="mono sname">UP</b><span class="mono aask">—</span><span class="mono small muted abid">bid —</span><span class="small aflag"></span></div>
+        <div class="aq" data-aside="DOWN"><b class="mono sname">DOWN</b><span class="mono aask">—</span><span class="mono small muted abid">bid —</span><span class="small aflag"></span></div>
+      </div>
+
+      <div class="apos" id="aPos" hidden>
+        <span class="label">Position</span>
+        <div class="aposrow mono"><b id="aPosSide">UP</b><span id="aPosShares">—</span><span id="aPosEntry">—</span><span class="grow"></span><b id="aPosPnl">—</b></div>
+        <div class="small muted" id="aPosTarget"></div>
+      </div>
+
+      <div class="afeed">
+        <span class="label">Decisions</span>
+        <ul id="aFeed"></ul>
+      </div>
+      <div class="err ellipsis" id="aErr" hidden></div>
     </section>
   </main>
 </div>

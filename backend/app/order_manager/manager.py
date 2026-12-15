@@ -23,7 +23,7 @@ from app.execution.base import ExecutionEngine, ExecutionReport, FillPart, Order
 from app.market_data.book import OrderBook
 from app.market_discovery.types import MarketInfo
 from app.monitoring.logs import LogService
-from app.portfolio.service import TAP_STAGE, TAP_TAG, Portfolio
+from app.portfolio.service import AUTO_STAGE, AUTO_TAG, TAP_STAGE, TAP_TAG, Portfolio
 from app.risk_manager.manager import RiskContext, RiskManager
 from app.strategy.types import Signal, StrategyEvaluation
 
@@ -142,7 +142,10 @@ class OrderManager:
         self._lock = asyncio.Lock()
         # One lock per exit stage: a stop-loss must not queue behind an entry order (self._lock)
         # or behind another stage's sell that is still waiting for the exchange.
-        self._exit_locks: dict[int, asyncio.Lock] = {stage: asyncio.Lock() for stage in SELLABLE_STAGES}
+        self._exit_locks: dict[int, asyncio.Lock] = {stage: asyncio.Lock() for stage in SELLABLE_STAGES + (AUTO_STAGE,)}
+        # Auto Trade has its own lock and cache; it is in no "sell all" scope of the other systems
+        self._auto_lock = asyncio.Lock()
+        self._auto_holdings: dict[tuple[str, str], Stage0Holding | None] = {}
         # One-tap buys have their own lock and cooldown: they never wait for (or block) a strategy entry.
         self._tap_lock = asyncio.Lock()
         self._tap_last_s = 0.0
@@ -183,6 +186,8 @@ class OrderManager:
     def _holdings(self, stage: int) -> dict[tuple[str, str], Stage0Holding | None]:
         if stage == TAP_STAGE:
             return self._tap_holdings
+        if stage == AUTO_STAGE:
+            return self._auto_holdings
         if stage == 1:
             return self._stage1_holdings
         if stage == 2:
@@ -493,7 +498,7 @@ class OrderManager:
                     return order
             return None
         orders = session.execute(query.where(Order.status.in_(ACTIVE_STATUSES))).scalars().all()
-        orders = [o for o in orders if self._key_stage(o.order_key) != TAP_STAGE]  # one-tap orders are not strategy entries
+        orders = [o for o in orders if self._key_stage(o.order_key) not in (TAP_STAGE, AUTO_STAGE)]  # one-tap orders are not strategy entries
         return orders[0] if orders else None
 
     def _reserve_order(
@@ -769,7 +774,7 @@ class OrderManager:
                 (o.id, o.side, o.filled_size, o.avg_fill_price or 0.0, o.requested_notional, o.order_key)
                 for o in orders
                 if _SELL_MARK not in o.order_key  # a partly filled SELL must never be re-bought
-                and OrderManager._key_stage(o.order_key) != TAP_STAGE  # a one-tap buy is never topped up
+                and OrderManager._key_stage(o.order_key) not in (TAP_STAGE, AUTO_STAGE)  # never topped up
             ]
 
     def _apply_partial_retry(self, order_id: int, report: ExecutionReport, mode: str) -> None:
@@ -967,6 +972,7 @@ class OrderManager:
         self._stage2_holdings.clear()
         self._stage3_holdings.clear()
         self._tap_holdings.clear()
+        self._auto_holdings.clear()
         self._tap_ready.clear()
         self._tap_gen.clear()
         if len(self._sell_attempts) > 500:
@@ -1009,7 +1015,7 @@ class OrderManager:
             and OrderManager._key_stage(o.order_key) == stage
         ]
         held = sum(o.filled_size for o in buys if o.side == side) - sum(o.filled_size for o in sells)
-        tag = TAP_TAG if stage == TAP_STAGE else ""
+        tag = {TAP_STAGE: TAP_TAG, AUTO_STAGE: AUTO_TAG}.get(stage, "")
         if positions is not None:
             position = positions.get((side, tag))
         else:
@@ -1158,7 +1164,8 @@ class OrderManager:
 
     @staticmethod
     def _reserve_tap_order(
-        mode: str, market: MarketInfo, side: str, token_id: str, key: str, notional: float, ask: float
+        mode: str, market: MarketInfo, side: str, token_id: str, key: str, notional: float, ask: float,
+        reason: str = "one-tap buy",
     ) -> int:
         with session_scope() as session:
             order = Order(
@@ -1171,7 +1178,7 @@ class OrderManager:
                 status="PENDING",
                 requested_notional=notional,
                 requested_price=ask,
-                reason="one-tap buy",
+                reason=reason,
             )
             session.add(order)
             session.flush()
@@ -1467,6 +1474,66 @@ class OrderManager:
             )
         )
 
+    async def auto_buy(
+        self, market: MarketInfo, books: dict[str, OrderBook], mode: str, config, side: str,
+        notional: float, max_price: float, min_price: float = 0.0,
+    ) -> OrderResult:
+        """One Auto Trade market BUY, never above `max_price`. The caller owns the one-position slot."""
+        if market.remaining_seconds() <= 0:
+            return OrderResult(None, side, "BLOCKED", "market_ended")
+        if self._auto_lock.locked():
+            return OrderResult(None, side, "BLOCKED", "auto_in_flight")
+        async with self._auto_lock:
+            if not self._manual_submission_allowed(mode):
+                return OrderResult(None, side, "BLOCKED", "bot_not_accepting_orders")
+            token_id = market.token_for(side)
+            book = books.get(token_id)
+            ask = book.best_ask if book is not None else None
+            if ask is None or ask <= 0 or ask > max_price + 1e-9 or ask < min_price - 1e-9:
+                return OrderResult(None, side, "BLOCKED", "ask_out_of_range")
+            if book.age_ms() > config.stale_data_max_age_ms:
+                return OrderResult(None, side, "BLOCKED", "stale_book")
+            tick = float(getattr(market, "tick_size", 0.01) or 0.01)
+            limit = min(round(max_price, 4), round(ask + TAP_SLIPPAGE_TICKS * tick, 4))
+            key = f"{mode}:{market.market_id}:{side}:auto:{uuid.uuid4().hex[:10]}:s{AUTO_STAGE}"
+            # the row is written before the send: an unknown outcome is then always on record
+            order_id = await asyncio.to_thread(
+                self._reserve_tap_order, mode, market, side, token_id, key, notional, ask, "auto trade buy"
+            )
+            request = OrderRequest(
+                order_key=key, client_order_id=f"ord-{uuid.uuid4().hex[:20]}", market_id=market.market_id,
+                side=side, token_id=token_id, notional=notional, max_price=limit,
+                observed_at_ms=clock.now_ms(), asset_version=market.asset_version, exclusive=False,
+            )
+            try:
+                report = await self._executor_provider(mode).place_buy(request)
+            except Exception as exc:
+                logger.error("executor raised on auto trade buy (%s)", type(exc).__name__)
+                report = ExecutionReport(
+                    status="SUBMITTED" if mode == "live" else "REJECTED",
+                    error="order submission failed; reconcile before retrying",
+                )
+            result = await asyncio.to_thread(
+                self._finalize_order, order_id, report, self._TapSignal(side, "auto trade buy"), mode
+            )
+            self._auto_holdings.pop((mode, market.market_id), None)
+            self._logs.log(
+                "INFO", "order_submit", f"AUTO BUY {side} {notional:.2f} USDC at ask {ask:.3f}: {report.status}",
+                payload={"market_id": market.market_id, "order_key": key, "max_price": limit},
+                mode=mode,
+            )
+            return result
+
+    async def auto_sell(
+        self, market: MarketInfo, books: dict[str, OrderBook], mode: str, config, side: str,
+        floor: float | None = None,
+    ) -> list[OrderResult]:
+        """Sell the Auto Trade shares through the shared exit path: only at `floor` or better when
+        given (take profit), else at the market (stop loss, Sell button)."""
+        return await self._handle_stage_exit(
+            market, books, mode, config, AUTO_STAGE, manual_side=side, limit_price=floor
+        )
+
     async def _handle_stage_exit(
         self,
         market: MarketInfo,
@@ -1483,9 +1550,9 @@ class OrderManager:
         With `limit_price` as well it is the operator's limit sell (watched by the bot, never an exchange
         order): due only while the best bid is at or above the limit, and never sold below it."""
         manual = manual_side is not None
-        label = "TAP" if stage == TAP_STAGE else f"S{stage}"
+        label = "TAP" if stage == TAP_STAGE else "AUTO" if stage == AUTO_STAGE else f"S{stage}"
         # one-tap shares of UP and DOWN sit in the same stage: a manual sell reads the side it is selling
-        tap_side = manual_side if stage == TAP_STAGE else None
+        tap_side = manual_side if stage in (TAP_STAGE, AUTO_STAGE) else None
         reg_key = (mode, market.market_id)
         holdings = self._holdings(stage)
         async with self._exit_locks[stage]:

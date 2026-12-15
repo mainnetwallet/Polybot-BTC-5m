@@ -154,6 +154,10 @@ export function RouteChip({ route }: { route?: string | null }) {
 
 export function StageChip({ stage, action }: { stage?: number | null; action?: string | null }) {
   if (stage == null) return <span className="text-slate-600">—</span>;
+  if (stage === 8) {
+    // Auto Trade orders carry stage 8
+    return <span className="chip text-slate-300" title="Auto Trade order">Auto</span>;
+  }
   if (stage === TAP_STAGE) {
     return (
       <span

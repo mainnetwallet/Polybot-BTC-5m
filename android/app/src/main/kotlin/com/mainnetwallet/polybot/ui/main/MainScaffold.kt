@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
@@ -51,6 +53,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.mainnetwallet.polybot.data.model.AutoTradeStatus
 import com.mainnetwallet.polybot.data.net.FeedState
 import com.mainnetwallet.polybot.data.store.AppPrefs
 import com.mainnetwallet.polybot.domain.SettingsSpec
@@ -58,6 +61,7 @@ import com.mainnetwallet.polybot.ui.LocalGraph
 import com.mainnetwallet.polybot.ui.collectSelectedAsState
 import com.mainnetwallet.polybot.ui.connect.ConnectScreen
 import com.mainnetwallet.polybot.ui.analytics.AnalyticsScreen
+import com.mainnetwallet.polybot.ui.autotrade.AutoTradeScreen
 import com.mainnetwallet.polybot.ui.logs.LogsScreen
 import com.mainnetwallet.polybot.ui.overview.EngineControls
 import com.mainnetwallet.polybot.ui.overview.OverviewScreen
@@ -69,7 +73,7 @@ import com.mainnetwallet.polybot.ui.trading.TradingScreen
 import com.mainnetwallet.polybot.ui.theme.Poly
 import com.mainnetwallet.polybot.ui.theme.Space
 
-/** The five tabs of the bottom bar. Settings lives behind the gear in the top bar. */
+/** The six tabs of the bottom bar. Settings lives behind the gear in the top bar. */
 enum class Dest(
     val route: String,
     val label: String,
@@ -81,6 +85,9 @@ enum class Dest(
     Strategy("strategy", "Strategy", Icons.Outlined.Tune, Icons.Filled.Tune),
     Analytics("analytics", "Analytics", Icons.Outlined.BarChart, Icons.Filled.BarChart),
     Logs("logs", "Logs", Icons.Outlined.Description, Icons.Filled.Description),
+
+    // The separate Auto Trade system. "Auto" keeps the label on one line in a six-item bar; the page itself says Auto Trade.
+    AutoTrade("autotrade", "Auto", Icons.Outlined.SmartToy, Icons.Filled.SmartToy),
 }
 
 const val ROUTE_SETTINGS = "settings"
@@ -110,6 +117,10 @@ fun MainScaffold(prefs: AppPrefs, snackbar: SnackbarHostState) {
     val strategyArmed by graph.repository.snapshot.collectSelectedAsState { s ->
         s?.strategy?.let { it.upArmed || it.downArmed } == true
     }
+    // A dot on the Auto Trade tab while it holds a position (running or stopped with the position still open).
+    val autoTradeOpen by graph.repository.snapshot.collectSelectedAsState { s ->
+        s?.autotrade?.let { it.status == AutoTradeStatus.IN_POSITION || it.status == AutoTradeStatus.STOPPED_POSITION_OPEN } == true
+    }
     val onTab = Dest.entries.any { it.route == route }
 
     Scaffold(
@@ -131,7 +142,10 @@ fun MainScaffold(prefs: AppPrefs, snackbar: SnackbarHostState) {
         bottomBar = {
             PolyBottomBar(
                 route = route,
-                attention = if (strategyArmed) setOf(Dest.Strategy) else emptySet(),
+                attention = buildSet {
+                    if (strategyArmed) add(Dest.Strategy)
+                    if (autoTradeOpen) add(Dest.AutoTrade)
+                },
                 onSelect = { dest ->
                     nav.navigate(dest.route) {
                         popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -157,6 +171,7 @@ fun MainScaffold(prefs: AppPrefs, snackbar: SnackbarHostState) {
                 composable(Dest.Strategy.route) { StrategyScreen() }
                 composable(Dest.Analytics.route) { AnalyticsScreen() }
                 composable(Dest.Logs.route) { LogsScreen() }
+                composable(Dest.AutoTrade.route) { AutoTradeScreen() }
                 composable(ROUTE_SETTINGS) {
                     SettingsHome(
                         onEditConnection = { nav.navigate(ROUTE_CONNECTION) { launchSingleTop = true } },

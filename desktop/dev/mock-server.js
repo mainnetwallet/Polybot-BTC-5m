@@ -23,6 +23,41 @@ for (let i = 120; i > 0; i--) ticks.push([Date.now() - i * 1000, priceToBeat + 5
 
 const q = (v) => Math.round(v * 100) / 100;
 
+// ---- Auto Trade mock: own run state, one slot, a decision feed (same JSON as GET /api/autotrade/*) ----
+const AT_WINDOW = 100;
+let at = { running: false, position: null, decisions: [], cycle: 0, entries: 0, lastError: null };
+const atDecide = (reason, side, ask) => {
+  const last = at.decisions[0];
+  if (last && last.reason === reason && last.side === (side || null)) return; // one row per change
+  at.decisions.unshift({ time: new Date().toISOString(), reason, side: side || null, ask: ask == null ? null : ask });
+  at.decisions.length = Math.min(at.decisions.length, 50);
+};
+function atCompact() {
+  const rem = Math.max(0, (endMs - Date.now()) / 1000);
+  const inWindow = rem <= AT_WINDOW && rem > 0;
+  const pos = at.position;
+  let status = 'STOPPED';
+  if (!at.running) status = pos ? 'STOPPED_POSITION_OPEN' : 'STOPPED';
+  else status = pos ? 'IN_POSITION' : inWindow ? 'ARMED' : 'WAITING_FOR_WINDOW';
+  const bid = pos ? q((pos.side === 'UP' ? upAsk : q(1 - upAsk + 0.01)) - 0.01) : null;
+  return {
+    running: at.running, mode: account.mode, status, reason: null, side: pos ? pos.side : null,
+    market_id: 'mock-' + marketNo, seconds_left: rem, window_seconds: AT_WINDOW, in_window: inWindow,
+    next_min_ask: at.cycle > 0 ? 0.87 : 0.9, max_ask: 0.94, cycle: at.cycle, entries: at.entries,
+    position: pos ? { side: pos.side, shares: pos.shares, entry_price: pos.entry, bid, pnl: bid == null ? null : q((bid - pos.entry) * pos.shares), target: 0.98, pending: false } : null,
+    last_error: at.lastError,
+  };
+}
+function atStep() {
+  if (!at.running || at.position) return;
+  const rem = Math.max(0, (endMs - Date.now()) / 1000);
+  if (rem > AT_WINDOW || rem <= 0) return atDecide('OUTSIDE_WINDOW');
+  atDecide('OK_BUY', 'UP', upAsk);
+  at.position = { side: 'UP', shares: q(2 / upAsk), entry: upAsk };
+  at.entries += 1;
+  at.cycle += 1;
+}
+
 function snapshot(extra) {
   const rem = Math.max(0, (endMs - Date.now()) / 1000);
   const dAsk = q(1 - upAsk + 0.01);
@@ -47,6 +82,7 @@ function snapshot(extra) {
       account,
       positions: [],
       tap: { min_usdc: 1, max_usdc: 100, cooldown_ms: 1000, min_ask: 0.4 },
+      autotrade: atCompact(),
       btc: { price, price_to_beat: priceToBeat, diff: q(price - priceToBeat), age_ms: 2000, stale: false, connected: true, enabled: true, last_error: null },
     },
     extra || {},
@@ -88,6 +124,38 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  if (url.pathname === '/api/autotrade/state' && req.method === 'GET') return send(200, atCompact());
+  if (url.pathname === '/api/autotrade/decisions' && req.method === 'GET') return send(200, at.decisions);
+  if (url.pathname === '/api/autotrade/start' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      const b = JSON.parse(body || '{}');
+      if (LIVE && !(b.confirm_live && b.confirmation_phrase)) return send(400, { detail: 'Live mode needs the confirmation phrase.' });
+      at.running = true;
+      atStep();
+      send(200, atCompact());
+    });
+    return;
+  }
+  if (url.pathname === '/api/autotrade/stop' && req.method === 'POST') {
+    at.running = false; // an open position stays: it is still managed
+    atDecide('AUTOTRADE_STOPPED');
+    return send(200, atCompact());
+  }
+  if (url.pathname === '/api/autotrade/sell-all' && req.method === 'POST') {
+    if (!at.position) return send(200, atCompact());
+    console.log(`autotrade sell ${at.position.side}`);
+    at.position = null;
+    atDecide('TAKE_PROFIT');
+    return send(200, atCompact());
+  }
+  // test hook (mock only): jump the market clock, e.g. POST /mock/seek?s=60 puts the market 60 s from its end
+  if (url.pathname === '/mock/seek' && req.method === 'POST') {
+    endMs = Date.now() + Number(url.searchParams.get('s') || 60) * 1000;
+    atStep();
+    return send(200, { ok: true });
+  }
   send(404, { detail: 'Not found' });
 });
 
@@ -107,6 +175,7 @@ setInterval(() => {
     priceToBeat = price;
   }
   ticks.push([Date.now(), price]);
+  atStep();
   const state = JSON.stringify({ type: 'state', data: snapshot() });
   const t = JSON.stringify({ type: 'tick', data: tick() });
   wss.clients.forEach((c) => {

@@ -68,6 +68,39 @@ let busyKey = null;
 let lastEnded = true;
 const lastAsk = { UP: null, DOWN: null };
 const flashTimer = {};
+let view = 'tap'; // 'tap' (one-tap buy) or 'auto' (Auto Trade)
+let autoFeed = []; // recent Auto Trade decisions, newest first
+let autoBusyNow = false;
+let autoStartArmedUntil = 0; // first Start click arms for 4 s, the second one starts
+let autoPhraseNeeded = false;
+const REASON_TEXT = {
+  AUTOTRADE_STOPPED: 'Auto Trade is stopped',
+  KILL_SWITCH: 'Kill switch is on',
+  BUY_GUARD_OFF: 'Buy guard (BTC volatility) is blocking buys',
+  DAILY_LIMIT: 'Daily loss limit reached',
+  STALE_BOOK: 'Order book data is stale',
+  OUTSIDE_WINDOW: 'Outside the entry window',
+  SLOT_BUSY: 'A position is already open',
+  ASK_BELOW_MIN: 'Ask is below the entry minimum',
+  ASK_ABOVE_MAX: 'Ask is above the maximum price',
+  CRASH_GUARD: 'Price fell suddenly, waiting',
+  FLIP_GUARD: 'Market just flipped, waiting',
+  CHOP_GUARD: 'Price is jumping up and down',
+  JUMP_GUARD: 'A sudden price jump was detected',
+  SPREAD_TOO_WIDE: 'Bid/ask spread is too wide',
+  Z_TOO_LOW: 'BTC is too close to the price to beat',
+  VOL_SPIKE: 'BTC volatility just spiked',
+  NO_BTC_DATA: 'No BTC data yet',
+  WAITING_CALM: 'Waiting for the price to calm down',
+  NO_HISTORY: 'Collecting price history',
+  BOTH_SIDES_QUALIFY: 'Both sides qualify, book looks unstable',
+  GAP_TOO_SMALL: 'BTC gap is below the minimum',
+  MAX_ENTRIES: 'Max entries for this market reached',
+  OK_BUY: 'All rules match, buying',
+  TAKE_PROFIT: 'Sell price reached',
+  STOP_LOSS: 'Stop loss',
+};
+const reasonText = (r) => (r ? REASON_TEXT[r] || String(r).replace(/_/g, ' ').toLowerCase() : '');
 
 const remainingNow = () => (snap && snap.market && endLocalMs != null ? (endLocalMs - Date.now()) / 1000 : null);
 
@@ -102,6 +135,7 @@ function applyState(s) {
   }
   renderHero();
   renderTap();
+  renderAuto();
   renderSpark();
 }
 
@@ -420,6 +454,199 @@ async function onBuy(side, index) {
   renderTap();
 }
 
+// ---- Auto Trade view (own Start / Stop, separate from the main bot) -------------------------------------
+
+function autoState() {
+  return (snap && snap.autotrade) || null;
+}
+
+function setView(next) {
+  view = next === 'auto' ? 'auto' : 'tap';
+  $('tap').hidden = view !== 'tap';
+  $('auto').hidden = view !== 'auto';
+  for (const id of ['tabTap', 'tabAuto']) {
+    const on = (id === 'tabAuto') === (view === 'auto');
+    $(id).classList.toggle('on', on);
+    $(id).setAttribute('aria-selected', String(on));
+  }
+  renderAuto();
+  if (view === 'auto') pollAutoFeed();
+  report();
+}
+
+const CHIP = {
+  STOPPED: ['STOPPED', ''],
+  STOPPED_POSITION_OPEN: ['STOPPED · 1 POSITION OPEN', 'stoppos'],
+  WAITING_FOR_WINDOW: ['WAITING FOR WINDOW', 'wait'],
+  ARMED: ['ARMED', 'armed'],
+  IN_POSITION: ['IN POSITION', 'inpos'],
+  BLOCKED: ['BLOCKED', 'blocked'],
+};
+
+function renderAuto() {
+  const a = autoState();
+  // the tab dot: green while Auto Trade runs, amber while stopped with a position left to manage
+  const dot = $('tabAutoDot');
+  dot.hidden = !(a && (a.running || a.status === 'STOPPED_POSITION_OPEN'));
+  dot.classList.toggle('pos', !!a && !a.running);
+  if (view !== 'auto') return;
+
+  const live = !!(a && a.mode === 'live');
+  $('auto').classList.toggle('live', live);
+  setPill($('aMode'), a ? (live ? 'LIVE' : 'PAPER') : '', live ? COLORS.down : COLORS.up, live ? '#331519' : '#0F2A1E');
+
+  const [chipText, chipCls] = a ? CHIP[a.status] || [a.status, ''] : ['NO DATA', ''];
+  $('aChip').textContent = a && a.status === 'BLOCKED' && a.reason ? 'BLOCKED: ' + reasonText(a.reason) : chipText;
+  $('aChip').className = 'chip ' + chipCls;
+  $('aCycle').textContent = a && a.cycle > 0 ? 'cycle ' + a.cycle : '';
+  $('aReason').textContent = !a ? 'Waiting for the bot' : a.last_error ? a.last_error : a.reason && a.status !== 'BLOCKED' ? reasonText(a.reason) : '';
+
+  // Start / Stop: Stop never asks, Start arms for 4 s and the second click starts
+  const toggle = $('aToggle');
+  const armed = Date.now() < autoStartArmedUntil;
+  toggle.disabled = !a || autoBusyNow || feed.state !== 'live';
+  toggle.textContent = autoBusyNow ? '…' : a && a.running ? 'STOP' : armed ? 'CONFIRM START' : 'START';
+  toggle.className = 'abtn ' + (a && a.running ? 'stop' : 'start');
+  $('aPhraseRow').hidden = !(autoPhraseNeeded && a && !a.running && live);
+
+  const pos = a && a.position;
+  $('aSell').hidden = !pos;
+  $('aSell').disabled = autoBusyNow || !pos;
+  $('aSell').textContent = pos ? 'SELL ' + pos.side : 'SELL';
+
+  // window progress and the buy band
+  const wl = a && ok(a.window_seconds) ? a.window_seconds : 0;
+  const sl = a && ok(a.seconds_left) ? a.seconds_left : null;
+  const inWin = !!(a && a.in_window && sl != null && wl > 0);
+  $('aWinFill').style.width = (inWin ? Math.min(1, Math.max(0, 1 - sl / wl)) * 100 : 0) + '%';
+  $('aWinText').textContent = sl == null ? 'no market' : inWin ? Math.ceil(sl) + ' s left in window' : sl > wl ? 'window opens in ' + Math.ceil(sl - wl) + ' s' : 'window closed';
+  $('aBand').textContent = a ? 'buy ' + cents(a.next_min_ask, 0) + ' – ' + cents(a.max_ask, 0) : '';
+
+  // both sides: ask / bid, a frame around a side whose ask is inside the band
+  for (const side of ['UP', 'DOWN']) {
+    const row = document.querySelector('.aq[data-aside="' + side + '"]');
+    const book = bookOf(side);
+    const ask = book ? book.best_ask : null;
+    const bid = book ? book.best_bid : null;
+    row.querySelector('.aask').textContent = cents(ask);
+    row.querySelector('.abid').textContent = 'bid ' + num(ok(bid) ? bid * 100 : null, 0);
+    const inBand = !!a && ok(ask) && ask >= a.next_min_ask - 1e-9 && ask <= a.max_ask + 1e-9;
+    row.classList.toggle('inband', inBand);
+    const flag = row.querySelector('.aflag');
+    flag.textContent = pos && pos.side === side ? 'HELD' : inBand ? 'IN BAND' : '';
+  }
+
+  // current position
+  $('aPos').hidden = !pos;
+  if (pos) {
+    $('aPosSide').textContent = pos.side;
+    $('aPosSide').style.color = pos.side === 'UP' ? COLORS.up : COLORS.down;
+    $('aPosShares').textContent = num(pos.shares, 2) + ' sh';
+    $('aPosEntry').textContent = '@ ' + cents(pos.entry_price);
+    $('aPosPnl').textContent = pos.pending ? 'pending' : signedUsd(pos.pnl);
+    $('aPosPnl').style.color = pos.pending ? COLORS.muted : pnlColor(pos.pnl);
+    $('aPosTarget').textContent = 'sells at ' + cents(pos.target) + (ok(pos.bid) ? ' · bid now ' + cents(pos.bid) : '');
+  }
+
+  const err = !a ? null : a.last_error;
+  $('aErr').hidden = !err;
+  if (err) $('aErr').textContent = err;
+}
+
+function renderAutoFeed() {
+  const ul = $('aFeed');
+  ul.textContent = '';
+  const rows = autoFeed.slice(0, 8);
+  if (!rows.length) {
+    const li = document.createElement('li');
+    li.innerHTML = '<span class="r muted">No decisions yet</span>';
+    ul.appendChild(li);
+    return;
+  }
+  for (const d of rows) {
+    const li = document.createElement('li');
+    if (d.reason === 'OK_BUY') li.className = 'buy';
+    const t = document.createElement('span');
+    t.className = 't mono';
+    const when = new Date(d.time);
+    t.textContent = Number.isNaN(when.getTime()) ? '--:--:--' : when.toLocaleTimeString('en-GB');
+    const r = document.createElement('span');
+    r.className = 'r';
+    r.textContent = (d.side ? d.side + ' · ' : '') + reasonText(d.reason) + (ok(d.ask) ? ' · ask ' + cents(d.ask, 0) : '');
+    li.append(t, r);
+    ul.appendChild(li);
+  }
+}
+
+let autoPolling = false;
+async function pollAutoFeed() {
+  if (autoPolling || view !== 'auto' || feed.state !== 'live') return;
+  autoPolling = true;
+  try {
+    const res = await bridge.autoDecisions();
+    if (res && res.ok) {
+      autoFeed = res.decisions;
+      renderAutoFeed();
+      report();
+    }
+  } finally {
+    autoPolling = false;
+  }
+}
+
+async function runAuto(action, okText) {
+  autoBusyNow = true;
+  renderAuto();
+  let res;
+  try {
+    res = await action();
+  } catch (e) {
+    res = { ok: false, error: String((e && e.message) || e) };
+  }
+  autoBusyNow = false;
+  if (res && res.ok) {
+    if (okText) toast(okText, 'ok');
+  } else if (!res || res.error !== 'ignored') {
+    toast('Auto Trade: ' + ((res && res.error) || 'unknown error'), 'bad');
+  }
+  renderAuto();
+  pollAutoFeed();
+}
+
+async function onAutoToggle() {
+  const a = autoState();
+  if (!a || autoBusyNow) return;
+  if (a.running) {
+    autoStartArmedUntil = 0;
+    await runAuto(() => bridge.autoStop(), 'Auto Trade stopped');
+    return;
+  }
+  const live = a.mode === 'live';
+  const phrase = $('aPhrase').value.trim();
+  if (live && !phrase) {
+    autoPhraseNeeded = true; // live needs the confirmation phrase before it can start
+    renderAuto();
+    $('aPhrase').focus();
+    report();
+    return;
+  }
+  if (Date.now() >= autoStartArmedUntil) {
+    autoStartArmedUntil = Date.now() + 4000; // first click only arms; Stop never asks
+    renderAuto();
+    setTimeout(renderAuto, 4100);
+    return;
+  }
+  autoStartArmedUntil = 0;
+  await runAuto(() => bridge.autoStart(live ? phrase : ''), 'Auto Trade started');
+  $('aPhrase').value = '';
+}
+
+async function onAutoSell() {
+  const a = autoState();
+  if (!a || !a.position || autoBusyNow) return;
+  await runAuto(() => bridge.autoSell(), 'Auto Trade position sell sent');
+}
+
 // ---- connection badge ----------------------------------------------------------------------------------
 
 function renderConn() {
@@ -533,6 +760,7 @@ async function init() {
     feed = f;
     renderConn();
     renderTap();
+    renderAuto();
   });
   bridge.onTicks((ticks) => {
     seed = Array.isArray(ticks) ? ticks : [];
@@ -563,6 +791,22 @@ async function init() {
     renderTap();
     report();
   });
+  $('tabTap').addEventListener('click', async () => {
+    cfg = await bridge.setConfig({ view: 'tap' });
+    setView('tap');
+  });
+  $('tabAuto').addEventListener('click', async () => {
+    cfg = await bridge.setConfig({ view: 'auto' });
+    setView('auto');
+  });
+  $('aToggle').addEventListener('click', onAutoToggle);
+  $('aSell').addEventListener('click', onAutoSell);
+  $('aPhrase').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.stopPropagation();
+      onAutoToggle();
+    }
+  });
   $('btnPin').addEventListener('click', async () => {
     cfg = await bridge.setConfig({ alwaysOnTop: !cfg.alwaysOnTop });
     syncPin();
@@ -585,6 +829,8 @@ async function init() {
   renderHero();
   renderTap();
   setInterval(renderHero, 100); // the countdown ticks smoothly between server frames
+  setInterval(pollAutoFeed, 2000); // the Auto Trade decision feed (only while that tab is open)
+  setView(cfg.view === 'auto' ? 'auto' : 'tap');
   setTimeout(() => {
     report();
     renderSpark();

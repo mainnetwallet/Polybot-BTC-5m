@@ -4,6 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.database.models import Fill, Order, Position
+from app.portfolio.service import AUTO_TAG
 
 
 class AnalyticsService:
@@ -40,6 +41,9 @@ class AnalyticsService:
             select(func.coalesce(func.sum(Fill.price * Fill.size), 0.0)).where(Fill.mode == mode)
         ).scalar_one()
 
+        auto = [p for p in closed if p.tag == AUTO_TAG]
+        auto_wins = sum(1 for p in auto if p.realized_pnl > 0)
+
         return {
             "mode": mode,
             "total_trades": int(filled_orders),
@@ -55,4 +59,12 @@ class AnalyticsService:
             "last_latency_ms": round(float(latency_last), 2) if latency_last is not None else None,
             "fees_paid": round(float(fees), 6),
             "volume_usdc": round(float(volume), 6),
+            # additive breakdown: the Auto Trade share of the numbers above (closed positions)
+            "autotrade": {
+                "closed_trades": len(auto),
+                "wins": auto_wins,
+                "losses": len(auto) - auto_wins,
+                "win_rate": round(auto_wins / len(auto) * 100.0, 2) if auto else None,
+                "realized_pnl": round(sum(p.realized_pnl for p in auto), 6),
+            },
         }

@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import {
   IconAnalytics,
+  IconAutoTrade,
   IconLogs,
   IconOverview,
   IconSettings,
@@ -8,7 +9,7 @@ import {
   IconTrading,
 } from "../components/Icons";
 
-export type Page = "overview" | "strategy" | "trading" | "analytics" | "settings" | "logs";
+export type Page = "overview" | "strategy" | "trading" | "autotrade" | "analytics" | "settings" | "logs";
 
 export interface NavItem {
   id: Page;
@@ -20,6 +21,7 @@ export const NAV: NavItem[] = [
   { id: "overview", label: "Overview", icon: IconOverview },
   { id: "strategy", label: "Strategy monitor", icon: IconStrategy },
   { id: "trading", label: "Trading", icon: IconTrading },
+  { id: "autotrade", label: "Auto Trade", icon: IconAutoTrade },
   { id: "analytics", label: "Analytics", icon: IconAnalytics },
   { id: "settings", label: "Settings", icon: IconSettings },
   { id: "logs", label: "Logs", icon: IconLogs },
@@ -37,6 +39,10 @@ export const PAGE_META: Record<Page, { title: string; subtitle: string }> = {
   trading: {
     title: "Trading",
     subtitle: "Orders, fills, positions and execution quality",
+  },
+  autotrade: {
+    title: "Auto Trade",
+    subtitle: "Separate auto-trading system with its own Start and Stop",
   },
   analytics: {
     title: "Analytics",

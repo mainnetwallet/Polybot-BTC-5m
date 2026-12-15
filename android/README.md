@@ -46,6 +46,10 @@ The Gist is only re-read when a request or the WebSocket fails (at most once per
 unauthenticated calls per hour per IP); the failed call is then retried once. After a PC restart the tunnel URL
 changes and the app recovers by itself.
 
+## Auto Trade tab
+
+The sixth tab of the bottom bar (**Auto**) is the app's side of the separate Auto Trade system (see the main README). It has its **own big Start / Stop** button, independent from the engine controls in the top bar; Start asks to confirm (and, in LIVE mode, for the confirmation phrase), Stop is one tap and leaves an open position to be sold at the target or settled. The page shows the live market with the entry band and window progress, the open position with a Sell button, the guards with their current values (OK / BLOCKED), the decision feed, the trade history (today / all time) and every setting with the same validation as the PC. It re-reads `/api/autotrade/*` every second while it is on screen. An amber dot on the tab means a position is open. The app does not need a new PC build to keep working: all JSON additions are optional.
+
 ## Build locally
 
 Requires JDK 17 and the Android SDK (platform 37 = Android 17, build-tools 36.0.0). Toolchain: AGP 9.4, Gradle 9.6 (wrapper), Kotlin 2.2 with AGP built-in Kotlin.

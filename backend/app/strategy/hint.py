@@ -61,6 +61,7 @@ def sigma_per_sqrt_s(
     now_ms: int,
     lag_s: float = VOL_LAG_S,
     lookback_s: float = VOL_LOOKBACK_S,
+    min_pairs: int = MIN_VOL_PAIRS,
 ) -> float | None:
     """Volatility of the price series in USD per sqrt(second), or None while there is too little history.
 
@@ -87,7 +88,7 @@ def sigma_per_sqrt_s(
             continue
         total += ((p_i - p_j) ** 2) / dt
         pairs += 1
-    if pairs < MIN_VOL_PAIRS:
+    if pairs < min_pairs:
         return None
     sigma = math.sqrt(total / pairs) * twap_sigma_correction(lag_s)
     floor = rows[-1][1] * MIN_SIGMA_REL
