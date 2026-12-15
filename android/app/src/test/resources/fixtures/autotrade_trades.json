@@ -1,0 +1,50 @@
+{
+  "mode": "paper",
+  "history": [
+    {
+      "id": 2,
+      "time": "2026-12-14T17:15:17.333710Z",
+      "market_id": "0xmarket",
+      "side": "UP",
+      "action": "SELL",
+      "price": 0.9,
+      "shares": 2.19,
+      "result": "LOSS",
+      "pnl": -0.048252
+    },
+    {
+      "id": 1,
+      "time": "2026-12-14T17:15:17.285273Z",
+      "market_id": "0xmarket",
+      "side": "UP",
+      "action": "BUY",
+      "price": 0.91,
+      "shares": 2.1978022,
+      "result": null,
+      "pnl": null
+    }
+  ],
+  "today": {
+    "trades": 1,
+    "closed": 1,
+    "wins": 0,
+    "losses": 1,
+    "win_rate": 0.0,
+    "pnl": -0.048252
+  },
+  "all_time": {
+    "trades": 1,
+    "closed": 1,
+    "wins": 0,
+    "losses": 1,
+    "win_rate": 0.0,
+    "pnl": -0.048252
+  },
+  "markets": [
+    {
+      "market_id": "0xmarket",
+      "cycles": 1,
+      "pnl": -0.048252
+    }
+  ]
+}

@@ -31,7 +31,9 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
 - [ ] M7 Android (in progress)
   - [x] data/model/AutoTradeModels.kt, Snapshot.autotrade (additive), BotApi.autoTrade* methods
   - [x] domain/AutoTradeLogic.kt (reason texts, status chip, settings spec + validate + diff), ui/autotrade/AutoTradeViewModel.kt (registered in GraphVmFactory)
-  - [ ] ui/autotrade/AutoTradeScreen.kt + sections, nav entry (Dest.AutoTrade, 6th bar item), fixtures + tests
+  - [x] ui/autotrade/AutoTradeScreen.kt + AutoTradeSections.kt (header with own Start/Stop, live panel, position, guards, decisions, history, settings form), nav entry (Dest.AutoTrade "Auto", 6th bar item, dot while a position is open)
+  - [x] fixtures (real backend output: autotrade_*.json, state_autotrade.json) + AutoTradeModelsTest + AutoTradeLogicTest
+  - [ ] AutoTradeViewModelTest (fake transport), android/README note, final review of the Kotlin by hand
 - [ ] M8 docs
 - [ ] M9 regression
 

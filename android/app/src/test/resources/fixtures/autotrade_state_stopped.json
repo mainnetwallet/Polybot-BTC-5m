@@ -1,0 +1,28 @@
+{
+  "running": false,
+  "mode": "paper",
+  "status": "STOPPED",
+  "reason": null,
+  "side": null,
+  "market_id": "0xmarket",
+  "seconds_left": 89.84901,
+  "window_seconds": 100,
+  "in_window": true,
+  "next_min_ask": 0.9,
+  "max_ask": 0.94,
+  "cycle": 1,
+  "entries": 0,
+  "position": null,
+  "last_error": null,
+  "quotes": {
+    "UP": {
+      "ask": null,
+      "bid": null
+    },
+    "DOWN": {
+      "ask": null,
+      "bid": null
+    }
+  },
+  "guards": {}
+}
