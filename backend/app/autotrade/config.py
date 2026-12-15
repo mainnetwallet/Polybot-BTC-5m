@@ -64,7 +64,7 @@ class AutoTradeConfig(BaseModel):
 
     max_spread: float = Field(0.05, ge=0, le=1)
 
-    min_z: float = Field(1.3, ge=0, le=10)
+    min_z: float = Field(0.8, ge=0, le=10)
     vol_short_seconds: float = Field(20, ge=5, le=600)
     vol_long_seconds: float = Field(120, ge=10, le=600)
     vol_spike_ratio: float = Field(2.0, ge=0, le=100)
