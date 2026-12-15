@@ -32,7 +32,7 @@ Prices are USDC/share. Evaluate on every book event and a 0.5 s tick.
 AUTOTRADE_STOPPED, KILL_SWITCH, BUY_GUARD_OFF, DAILY_LIMIT, STALE_BOOK, OUTSIDE_WINDOW, SLOT_BUSY, ASK_BELOW_MIN, ASK_ABOVE_MAX, CRASH_GUARD, FLIP_GUARD, CHOP_GUARD, JUMP_GUARD, SPREAD_TOO_WIDE, Z_TOO_LOW, VOL_SPIKE, NO_BTC_DATA, WAITING_CALM, NO_HISTORY, BOTH_SIDES_QUALIFY, GAP_TOO_SMALL, MAX_ENTRIES, OK_BUY. Record only when the reason changes.
 
 ## Settings (runtime-editable + .env.example; validated server and client)
-AT_WINDOW_SECONDS=100, AT_MIN_SECONDS_LEFT=0, AT_ENTRY_MIN_ASK=0.90, AT_REENTRY_MIN_ASK=0.87, AT_MAX_ASK=0.94, AT_SELL_PRICE=0.98, AT_TRADE_AMOUNT_USDC=2, AT_STOP_LOSS_PCT=30, AT_MAX_ENTRIES_PER_MARKET=0, AT_MAX_DAILY_LOSS=0, AT_MIN_GAP_USD=0, AT_MIN_HISTORY_SECONDS=5,
+AT_WINDOW_SECONDS=100, AT_MIN_SECONDS_LEFT=0, AT_ENTRY_MIN_ASK=0.90, AT_REENTRY_MIN_ASK=0.87, AT_MAX_ASK=0.94, AT_SELL_PRICE=0.98, AT_TRADE_AMOUNT_USDC=2, AT_STOP_LOSS_PCT=15, AT_MAX_ENTRIES_PER_MARKET=0, AT_MAX_DAILY_LOSS=0, AT_MIN_GAP_USD=0, AT_MIN_HISTORY_SECONDS=5,
 AT_CRASH_GUARD_ENABLED=true, AT_CRASH_LOOKBACK_SECONDS=10, AT_CRASH_DROP=0.05, AT_CRASH_COOLDOWN_SECONDS=10,
 AT_FLIP_GUARD_ENABLED=true, AT_FLIP_LOOKBACK_SECONDS=30, AT_FLIP_OTHER_SIDE_MIN=0.80, AT_FLIP_COOLDOWN_SECONDS=15,
 AT_CHOP_GUARD_ENABLED=true, AT_CHOP_WINDOW_SECONDS=10, AT_CHOP_MIN_MOVE=0.02, AT_CHOP_MAX_SWINGS=3, AT_CHOP_MIN_PATH=0.08, AT_CHOP_MAX_ER=0.25, AT_CALM_SECONDS=3, AT_CALM_RANGE=0.02,
@@ -71,4 +71,4 @@ Added by the full PR review (2026-12-15):
 - The global MAX_DAILY_LOSS stop also blocks Auto Trade buys when the STAGE trades have hit it. Auto Trade's own losses count only toward AT_MAX_DAILY_LOSS (default 0 = no cap of its own).
 - An Auto Trade buy is not sent if the ask has already fallen below the entry minimum.
 - The main dashboard's open positions leave Auto Trade out (its page shows them); order history labels its orders Auto.
-- Owner, 2026-12-15: stop-loss ON at 30% below the buy price (replaces the earlier default of off).
+- Owner, 2026-12-15: stop-loss ON at 15% below the buy price (was 30%, and off before that).

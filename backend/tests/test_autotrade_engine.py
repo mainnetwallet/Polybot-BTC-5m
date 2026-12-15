@@ -122,8 +122,8 @@ def test_exit():
     assert exit_reason(0.40, 0.91, cfg) is None
 
 
-def test_default_stop_loss_is_30_percent_below_the_buy_price():
+def test_default_stop_loss_is_15_percent_below_the_buy_price():
     cfg = AutoTradeConfig()
-    assert exit_reason(0.65, 0.92, cfg) is None
-    assert exit_reason(0.644, 0.92, cfg) == "STOP_LOSS"
+    assert exit_reason(0.79, 0.92, cfg) is None
+    assert exit_reason(0.782, 0.92, cfg) == "STOP_LOSS"
     assert exit_reason(0.50, 0.92, cfg) == "STOP_LOSS"

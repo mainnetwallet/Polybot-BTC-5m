@@ -180,7 +180,7 @@ export const DEFAULTS: AutoTradeSettings = {
   max_ask: 0.94,
   sell_price: 0.98,
   trade_amount_usdc: 2,
-  stop_loss_pct: 30,
+  stop_loss_pct: 15,
   max_entries_per_market: 0,
   max_daily_loss: 0,
   min_gap_usd: 0,

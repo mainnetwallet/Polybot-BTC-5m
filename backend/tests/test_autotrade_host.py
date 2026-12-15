@@ -250,7 +250,7 @@ async def test_stop_loss_sells_through_the_real_order_path():
     await bot.start_autotrade()
     _quote(bot, market, 0.91, 0.90)
     await _step(bot, market)
-    _quote(bot, market, 0.60, 0.59)  # more than 30% below the buy price
+    _quote(bot, market, 0.76, 0.75)  # more than 15% below the buy price
     await _step(bot, market)
     assert bot._autotrade_port.position(market.market_id) is None
     assert [o.status for o in _orders()] == ["FILLED", "FILLED"]
