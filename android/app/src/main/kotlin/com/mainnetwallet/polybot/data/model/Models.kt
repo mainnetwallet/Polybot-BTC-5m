@@ -408,6 +408,8 @@ data class Snapshot(
     /** null on an older backend that has no direction hint */
     val hint: DirectionHint? = null,
     @SerialName("buy_guard") val buyGuard: BuyGuardState? = null,
+    /** the compact Auto Trade state; null on an older backend that has no Auto Trade */
+    val autotrade: AutoTradeState? = null,
     val live: LiveReadiness = LiveReadiness(),
     val config: Map<String, JsonElement> = emptyMap(),
 )

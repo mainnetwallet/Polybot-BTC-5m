@@ -2,6 +2,9 @@ package com.mainnetwallet.polybot.data.net
 
 import com.mainnetwallet.polybot.core.AppJson
 import com.mainnetwallet.polybot.data.model.Analytics
+import com.mainnetwallet.polybot.data.model.AutoTradeDecision
+import com.mainnetwallet.polybot.data.model.AutoTradeState
+import com.mainnetwallet.polybot.data.model.AutoTradeTrades
 import com.mainnetwallet.polybot.data.model.HealthInfo
 import com.mainnetwallet.polybot.data.model.LiveReadiness
 import com.mainnetwallet.polybot.data.model.LogRow
@@ -141,6 +144,40 @@ class BotApi(private val client: ApiClient) {
 
     suspend fun resetSettings(): Map<String, JsonElement> =
         parseObject(client.send("POST", "/api/settings/reset", "{}"))
+
+    // ---- Auto Trade (separate system, own Start/Stop; backend/app/autotrade/api.py) -------------------------
+
+    suspend fun autoTradeState(): AutoTradeState = call("GET", "/api/autotrade/state", AutoTradeState.serializer())
+
+    suspend fun autoTradeSettings(): Map<String, JsonElement> =
+        parseObject(client.send("GET", "/api/autotrade/settings"))
+
+    suspend fun autoTradePatchSettings(changes: Map<String, JsonElement>): Map<String, JsonElement> =
+        parseObject(client.send("PATCH", "/api/autotrade/settings", JsonObject(changes).toString()))
+
+    suspend fun autoTradeResetSettings(): Map<String, JsonElement> =
+        parseObject(client.send("POST", "/api/autotrade/settings/reset", "{}"))
+
+    suspend fun autoTradeStart(confirmLive: Boolean, phrase: String): AutoTradeState =
+        call(
+            "POST", "/api/autotrade/start", AutoTradeState.serializer(),
+            buildJsonObject { put("confirm_live", confirmLive); put("confirmation_phrase", phrase) },
+        )
+
+    /** No new buys. An open Auto Trade position keeps being managed (sold at the target or settled). */
+    suspend fun autoTradeStop(): AutoTradeState =
+        call("POST", "/api/autotrade/stop", AutoTradeState.serializer(), JsonObject(emptyMap()))
+
+    /** Sells the open Auto Trade position at the market (never touches the strategy or one-tap shares). */
+    suspend fun autoTradeSellAll(): AutoTradeState =
+        call("POST", "/api/autotrade/sell-all", AutoTradeState.serializer(), JsonObject(emptyMap()))
+
+    suspend fun autoTradeTrades(mode: String, limit: Int = 100): AutoTradeTrades =
+        call("GET", "/api/autotrade/trades?mode=$mode&limit=$limit", AutoTradeTrades.serializer())
+
+    /** Newest first. */
+    suspend fun autoTradeDecisions(): List<AutoTradeDecision> =
+        call("GET", "/api/autotrade/decisions", ListSerializer(AutoTradeDecision.serializer()))
 
     // ---- history & analytics ---------------------------------------------------------------------------------
 

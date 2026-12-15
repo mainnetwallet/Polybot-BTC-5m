@@ -10,6 +10,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mainnetwallet.polybot.AppGraph
 import com.mainnetwallet.polybot.ui.analytics.AnalyticsViewModel
+import com.mainnetwallet.polybot.ui.autotrade.AutoTradeViewModel
 import com.mainnetwallet.polybot.ui.logs.LogsViewModel
 import com.mainnetwallet.polybot.ui.settings.SettingsViewModel
 import com.mainnetwallet.polybot.ui.strategy.StrategyViewModel
@@ -27,6 +28,7 @@ class GraphVmFactory(private val graph: AppGraph) : ViewModelProvider.Factory {
             modelClass.isAssignableFrom(AnalyticsViewModel::class.java) -> AnalyticsViewModel(graph)
             modelClass.isAssignableFrom(LogsViewModel::class.java) -> LogsViewModel(graph)
             modelClass.isAssignableFrom(SettingsViewModel::class.java) -> SettingsViewModel(graph)
+            modelClass.isAssignableFrom(AutoTradeViewModel::class.java) -> AutoTradeViewModel(graph.api)
             else -> throw IllegalArgumentException("Unknown ViewModel: ${modelClass.name}")
         }
         return modelClass.cast(vm)!!

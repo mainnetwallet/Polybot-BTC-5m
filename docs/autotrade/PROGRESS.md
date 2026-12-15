@@ -28,7 +28,10 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
   - [x] renderer: tab strip (One-tap | Auto Trade, remembered in config `view`), Auto Trade view (chip, own Start/Stop with arm-click + live phrase, window bar, ask/bid band, position + Sell, decision feed), styles
   - [x] dev mock server (autotrade endpoints + /mock/seek) + selftest (`NODE_PATH=<dir with ws> node dev/selftest.js` passes), desktop/README
   - note: the compact WS `autotrade` object has no guard details, so the desktop tab shows status, band, position and the decision feed; the full guard panel and the settings form are web + Android only
-- [ ] M7 Android
+- [ ] M7 Android (in progress)
+  - [x] data/model/AutoTradeModels.kt, Snapshot.autotrade (additive), BotApi.autoTrade* methods
+  - [x] domain/AutoTradeLogic.kt (reason texts, status chip, settings spec + validate + diff), ui/autotrade/AutoTradeViewModel.kt (registered in GraphVmFactory)
+  - [ ] ui/autotrade/AutoTradeScreen.kt + sections, nav entry (Dest.AutoTrade, 6th bar item), fixtures + tests
 - [ ] M8 docs
 - [ ] M9 regression
 
@@ -45,6 +48,7 @@ See SPEC.md.
 ## How to run tests
 cd backend && python -m pytest -q ; cd frontend && npm ci && npm run build ; cd android && ./gradlew testDebugUnitTest
 ## Known issues
+- Gradle/Android SDK cannot run in the cloud sandbox (services.gradle.org, maven and google are blocked): the Kotlin is reviewed by hand, CI is the first compile.
 - Main-bot Stop in live mode calls cancel_live_orders() for ALL open live orders, auto ones included (auto orders are FOK/FAK, so normally nothing rests). Documented, not changed.
 - 429 backoff for auto sells lives in host.py (SELL_RETRY_GAP_S / SELL_SLOW_GAP_S); still untested directly (only the happy paths are covered).
 - tests/test_api.py cannot run in the cloud sandbox (app startup reaches clob.polymarket.com, host blocked): run it on a normal machine / CI.
