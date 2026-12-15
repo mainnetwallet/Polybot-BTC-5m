@@ -13,7 +13,7 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
   - [x] isolation leaks closed: trades_today, _risk_context exposure, sellable rows skip tag auto
   - [x] bot.py hooks WRITTEN (autotrade_settings/service/port in __init__, load in initialize, _autotrade_on_book -> worker -> _autotrade_step, 0.5 s/0.1 s loop, start_autotrade/stop_autotrade, switch_mode refuses while Auto Trade runs). Existing suite still green, hooks NOT yet covered by tests
   - [x] tests/test_autotrade_host.py: bot-level independence (scenario 12), buy/sell/re-entry, stop with open position, kill switch, stale book, expiry, settlement of tag auto (9 tests, paper engine)
-  - [ ] BotPort unit tests with a fake bot (429 sell backoff, holding cache TTL) - optional, do before M9
+  - [x] tests/test_autotrade_port.py: BotPort on a fake bot (sell backoff fast/slow + reset, no sell inside the gap, take-profit floor, buy retry gap, holding cache TTL/dirty/force)
 - [x] M3b feature log + report (autotrade/featurelog.py, scripts/autotrade_filter_report.py, test 14j, README note)
 - [x] M4 API/WS/analytics (autotrade/{api,views}.py, bot.autotrade_sell_all, `autotrade` in the WS snapshot, analytics `autotrade` key, tests/test_autotrade_api.py)
 - [x] M5 web
@@ -35,13 +35,12 @@ Branch: feature/auto-trade | PR: https://github.com/mainnetwallet/Polybot-BTC-5m
   - [x] fixtures (real backend output: autotrade_*.json, state_autotrade.json) + AutoTradeModelsTest + AutoTradeLogicTest
   - [x] AutoTradeViewModelTest (real BotApi/ApiClient on a fake transport), android/README section
 - [x] M8 docs (README "Auto Trade" section, android/README, desktop/README, .env.example comments)
-- [ ] M9 regression
+- [x] M9 regression: backend pytest green, `npm ci && npm run build` green and identical to backend/app/static, Android CI green (lint, 206+ unit tests, release APK), desktop selftest green. Paper-mode behaviour is covered by the integration tests (tests/test_autotrade_host.py, test_autotrade_api.py); a manual full-stack smoke test and a look at the Android UI on a device were NOT possible in the cloud sandbox (Polymarket host blocked, no emulator): owner to try Auto Trade in paper mode once
 
 ## Last completed step
-M7 + M8: Android Auto Trade tab (models, BotApi, pure logic, ViewModel, screen, 6th nav item, fixtures, tests) and the README / android README sections. Backend suite green (tests/test_api.py excluded, needs the network). The Kotlin has NOT been compiled yet (no Android SDK / Gradle access in the sandbox): CI on the PR is the first compile.
+M9: all automated suites green (backend, web build, Android CI, desktop selftest). PR marked ready for review (not merged).
 ## Next step
-M9 regression: (1) check the GitHub Actions result of the PR (android job compiles the new Kotlin and runs testDebugUnitTest; fix any compile error first, files: android/app/src/main/kotlin/.../ui/autotrade/*.kt, domain/AutoTradeLogic.kt, data/model/AutoTradeModels.kt, ui/main/MainScaffold.kt); (2) optional BotPort fake-bot tests (host.py 429 backoff, holding cache TTL); (3) run `cd frontend && npm ci && npm run build` and confirm backend/app/static matches the build; (4) paper-mode smoke test (backend + mock market) of start / buy / sell / stop-with-position; (5) mark the PR ready for review (`gh pr ready`), do not merge.
-API used by M5-M7: GET state|settings|trades|decisions, PATCH settings, POST settings/reset|start|stop|sell-all (all under /api/autotrade). State has running, status (STOPPED, STOPPED_POSITION_OPEN, IN_POSITION, WAITING_FOR_WINDOW, ARMED, BLOCKED), reason, position, quotes, guards.
+Owner: (1) start the backend + dashboard in PAPER mode, open the Auto Trade page on web / desktop / the Android APK from the PR's CI run and press Start for a few markets; (2) look at the decision feed and the guard panel; (3) after a few hundred rounds run scripts/autotrade_filter_report.py and tune the AT_* numbers; (4) merge the PR when happy. Nothing else is pending.
 ## Decisions & open questions
 See SPEC.md.
 - Trade history and stats are computed per order (a result sits on the SELL, or on the BUY held to settlement); analytics `autotrade` counts closed positions.
@@ -52,5 +51,4 @@ cd backend && python -m pytest -q ; cd frontend && npm ci && npm run build ; cd 
 ## Known issues
 - Gradle/Android SDK cannot run in the cloud sandbox (services.gradle.org, maven and google are blocked): the Kotlin is reviewed by hand, CI is the first compile.
 - Main-bot Stop in live mode calls cancel_live_orders() for ALL open live orders, auto ones included (auto orders are FOK/FAK, so normally nothing rests). Documented, not changed.
-- 429 backoff for auto sells lives in host.py (SELL_RETRY_GAP_S / SELL_SLOW_GAP_S); still untested directly (only the happy paths are covered).
 - tests/test_api.py cannot run in the cloud sandbox (app startup reaches clob.polymarket.com, host blocked): run it on a normal machine / CI.
