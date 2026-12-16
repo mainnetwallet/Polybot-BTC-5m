@@ -11,7 +11,7 @@ import asyncio
 import logging
 import time
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app.autotrade.config import AutoTradeConfig
 from app.autotrade.engine import min_ask_for
@@ -20,8 +20,9 @@ from app.autotrade.service import Gates, Holding
 from app.autotrade.state import SIDES
 from app.database.models import Order, Position
 from app.database.session import session_scope
+from app.services import telegram_format as tg
 from app.order_manager.manager import ACTIVE_STATUSES, SELL_DUST, SELL_TICK, OrderManager
-from app.portfolio.service import AUTO_STAGE, AUTO_TAG
+from app.portfolio.service import AUTO_STAGE
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,10 @@ class BotPort:
         self._bot = bot
         self._cache: dict[tuple[str, str], tuple[float, Holding | None]] = {}
         self._dirty: set[tuple[str, str]] = set()
+        # Today's Auto Trade LOSSES added up (<= 0): wins never pay a loss back (see Portfolio.record_auto_result)
         self._pnl_today: float | None = None
+        self._ledger: dict | None = None
+        self._alerted_floor: str | None = None  # the daily window the "stopped for today" alert went out for
         self._pnl_at = 0.0
         self._global_halt = False
         self._btc: tuple[int, BtcView] | None = None
@@ -130,8 +134,12 @@ class BotPort:
             return
         bot = self._bot
         main = bot.runtime.get()
-        if bot.autotrade_settings.get().max_daily_loss > 0:
-            self._pnl_today = await asyncio.to_thread(self._read_pnl, bot._mode, bot.portfolio)
+        cfg = bot.autotrade_settings.get()
+        if cfg.max_daily_loss > 0:
+            ledger = await asyncio.to_thread(self._read_ledger, bot._mode, bot.portfolio)
+            self._ledger = ledger
+            self._pnl_today = ledger["loss"]
+            self._alert_daily_stop(cfg.max_daily_loss, ledger)
         halted = False
         if main.max_daily_loss > 0:
             halted = await asyncio.to_thread(
@@ -150,17 +158,28 @@ class BotPort:
         return summary["daily_pnl" if include_unrealized else "realized_pnl"] <= -limit + 1e-9
 
     @staticmethod
-    def _read_pnl(mode: str, portfolio) -> float:
+    def _read_ledger(mode: str, portfolio) -> dict:
+        """Today's Auto Trade results, trade by trade: {loss (<= 0), win, losses, wins, floor}."""
         with session_scope() as session:
-            floor = portfolio.daily_floor(session, mode)
-            value = session.execute(
-                select(func.coalesce(func.sum(Position.realized_pnl), 0.0)).where(
-                    Position.mode == mode,
-                    Position.tag == AUTO_TAG,
-                    (Position.closed_at >= floor) | ((Position.status == "open") & (Position.updated_at >= floor)),
-                )
-            ).scalar_one()
-            return float(value)
+            return portfolio.auto_ledger(session, mode)
+
+    def _alert_daily_stop(self, limit: float, ledger: dict) -> None:
+        """Telegram, once per daily window: the losing trades alone reached the limit, so no more buys today."""
+        if ledger["loss"] > -limit + 1e-9 or self._alerted_floor == ledger["floor"]:
+            return
+        self._alerted_floor = ledger["floor"]
+        bot = self._bot
+        bot.logs.log(
+            "CRITICAL", "risk",
+            f"auto trade: daily stop loss reached, losses {ledger['loss']:.2f} (limit {limit:.2f}). No more buys today.",
+            mode=bot._mode,
+        )
+        bot._notify_telegram(
+            tg.auto_daily_stop(
+                loss=ledger["loss"], limit=limit, losses=ledger["losses"], win=ledger["win"], wins=ledger["wins"]
+            )
+        )
+        bot._schedule_broadcast()
 
     # -------------------------------------------------------------------- btc
     def btc(self, cfg: AutoTradeConfig) -> BtcView:

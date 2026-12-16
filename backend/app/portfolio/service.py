@@ -53,6 +53,8 @@ def order_tag(order_key: str | None) -> str:
 
 DAILY_RESET_KEY = "daily_reset_at:{mode}"
 ORDERS_CLEARED_KEY = "orders_cleared_before:{mode}"
+# Auto Trade's result ledger for the current daily window: every closed trade, win or loss, one by one.
+AUTO_LEDGER_KEY = "auto_ledger:{mode}"
 
 
 class Portfolio:
@@ -74,6 +76,72 @@ class Portfolio:
             if marker > floor:
                 floor = marker
         return floor
+
+    # ------------------------------------------------------------------ Auto Trade result ledger
+    def record_auto_result(self, session: Session, mode: str, pnl: float) -> None:
+        """Book one Auto Trade result (a sale or a settlement) in today's ledger.
+
+        The daily loss limit adds up the losing results only: a win never pays a loss back. A zero result
+        is not a trade and is not booked.
+        """
+        if abs(pnl) < 1e-9:
+            return
+        ledger = self.auto_ledger(session, mode)
+        if pnl < 0:
+            ledger["loss"] = round(ledger["loss"] + pnl, 10)
+            ledger["losses"] += 1
+        else:
+            ledger["win"] = round(ledger["win"] + pnl, 10)
+            ledger["wins"] += 1
+        self._store_auto_ledger(session, mode, ledger)
+
+    def auto_ledger(self, session: Session, mode: str) -> dict:
+        """Today's Auto Trade results: {floor, loss (<= 0), win (>= 0), losses, wins}.
+
+        A new daily window (UTC midnight or a manual daily reset) starts an empty ledger. The first read of a
+        window with no ledger yet (e.g. right after an update) is seeded from today's positions.
+        """
+        floor = self.daily_floor(session, mode)
+        stamp = floor.isoformat()
+        row = session.get(BotSetting, AUTO_LEDGER_KEY.format(mode=mode))
+        if row is not None and isinstance(row.value, dict) and row.value.get("floor") == stamp:
+            value = row.value
+            return {
+                "floor": stamp,
+                "loss": float(value.get("loss", 0.0)),
+                "win": float(value.get("win", 0.0)),
+                "losses": int(value.get("losses", 0)),
+                "wins": int(value.get("wins", 0)),
+            }
+        ledger = {"floor": stamp, "loss": 0.0, "win": 0.0, "losses": 0, "wins": 0}
+        if row is None or not isinstance(row.value, dict):
+            # no ledger has ever been kept: rebuild from today's positions, one result per position
+            values = session.execute(
+                select(Position.realized_pnl).where(
+                    Position.mode == mode,
+                    Position.tag == AUTO_TAG,
+                    (Position.closed_at >= floor) | ((Position.status == "open") & (Position.updated_at >= floor)),
+                )
+            ).scalars().all()
+            for value in values:
+                if value < -1e-9:
+                    ledger["loss"] = round(ledger["loss"] + value, 10)
+                    ledger["losses"] += 1
+                elif value > 1e-9:
+                    ledger["win"] = round(ledger["win"] + value, 10)
+                    ledger["wins"] += 1
+        self._store_auto_ledger(session, mode, ledger)
+        return ledger
+
+    @staticmethod
+    def _store_auto_ledger(session: Session, mode: str, ledger: dict) -> None:
+        key = AUTO_LEDGER_KEY.format(mode=mode)
+        row = session.get(BotSetting, key)
+        if row is None:
+            session.add(BotSetting(key=key, value=dict(ledger)))
+        else:
+            row.value = dict(ledger)  # a new dict object: the JSON column sees the change
+        session.flush()
 
     def reset_daily(self, session: Session, mode: str) -> None:
         """Zero today's trade count and daily profit/loss without deleting any history."""
@@ -270,6 +338,8 @@ class Portfolio:
         ).scalar_one_or_none()
         if position is None or position.size <= 0:
             return 0.0
+        if position.tag == AUTO_TAG:
+            self.auto_ledger(session, mode)  # make sure today's ledger exists before this sale changes the row
 
         reported = sum(p.size for p in report.fills)
         sold = min(reported, position.size)
@@ -287,6 +357,7 @@ class Portfolio:
             buy_fee_removed = position.fees * fraction
         realized = proceeds - sell_fee - cost_removed - buy_fee_removed
 
+        pnl_before = position.realized_pnl
         position.size = round(position.size - sold, 10)
         position.cost_basis = round(position.cost_basis - cost_removed, 10)
         position.fees = round(position.fees - buy_fee_removed, 10)
@@ -306,6 +377,8 @@ class Portfolio:
             position.closed_at = utcnow()
         else:
             position.avg_price = round(position.cost_basis / position.size, 8)
+        if position.tag == AUTO_TAG:
+            self.record_auto_result(session, mode, position.realized_pnl - pnl_before)
 
         if mode == "paper":
             account = self.account(session, "paper")
@@ -438,9 +511,13 @@ class Portfolio:
         closed: list[Position] = []
         total_payout = 0.0
         for position in positions:
+            if position.tag == AUTO_TAG:
+                self.auto_ledger(session, mode)  # exists before the settlement changes the row
             payout = position.size if position.side == outcome else 0.0
             pnl = round(payout - position.cost_basis - position.fees, 10)
             position.realized_pnl = round(position.realized_pnl + pnl, 10)  # keeps earlier sale PnL
+            if position.tag == AUTO_TAG:
+                self.record_auto_result(session, mode, pnl)
             position.unrealized_pnl = 0.0
             position.status = "closed"
             position.resolution = outcome
@@ -459,6 +536,9 @@ class Portfolio:
         marker = session.get(BotSetting, ORDERS_CLEARED_KEY.format(mode="paper"))
         if marker is not None:
             session.delete(marker)
+        ledger = session.get(BotSetting, AUTO_LEDGER_KEY.format(mode="paper"))
+        if ledger is not None:
+            session.delete(ledger)
         account = self.account(session, "paper")
         account.balance = float(balance)
         account.starting_balance = float(balance)

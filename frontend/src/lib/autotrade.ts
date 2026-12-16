@@ -164,7 +164,7 @@ export const GROUPS: GroupDef[] = [
     id: "risk",
     title: "Risk",
     fields: [
-      { key: "max_daily_loss", label: "Max daily loss (USDC)", hint: "0 = only the global limits apply", kind: "num", min: 0, max: 1_000_000, step: 1 },
+      { key: "max_daily_loss", label: "Max daily loss (USDC)", hint: "Adds up the losing trades only (wins do not pay them back). 0 = only the global limits apply", kind: "num", min: 0, max: 1_000_000, step: 1 },
     ],
   },
 ];

@@ -271,3 +271,60 @@ async def test_default_daily_loss_limit_of_1_usdc(exit_bid, buys_again):
     assert len(_orders()) == (3 if buys_again else 2)
     if not buys_again:
         assert bot.autotrade.last.reason == "DAILY_LIMIT"
+
+
+def _book_results(bot, *results):
+    with session_scope() as session:
+        for pnl in results:
+            bot.portfolio.record_auto_result(session, "paper", pnl)
+
+
+async def test_daily_stop_loss_counts_losses_only_and_alerts_once():
+    """3 wins of +1, then -0.30, a win, then -0.80: net is positive but the losses add up to 1.10 >= 1.00."""
+    market = make_market()
+    bot = _bot(market)
+    sent = []
+    bot._notify_telegram = lambda text, keyboard=None: sent.append(text)
+    bot.autotrade.start()
+    port = bot._autotrade_port
+    _book_results(bot, 1.0, 1.0, 1.0, -0.30, 0.50)
+    port.invalidate()
+    await port.refresh_pnl()
+    assert not port.gates().daily_limit  # 0.30 lost so far
+    assert sent == []
+    _book_results(bot, -0.80)
+    port.invalidate()
+    await port.refresh_pnl()
+    assert port.gates().daily_limit  # 1.10 lost, even though the day is +2.40 net
+    assert len(sent) == 1 and "daily stop loss" in sent[0] and "-$1.10" in sent[0] and "+$3.50" in sent[0]
+    port.invalidate()
+    await port.refresh_pnl()
+    assert len(sent) == 1  # one alert per day, not one per check
+
+
+async def test_daily_stop_loss_wins_never_pay_losses_back():
+    market = make_market()
+    bot = _bot(market)
+    bot.autotrade.start()
+    _book_results(bot, -0.60, 5.0, -0.60)
+    port = bot._autotrade_port
+    port.invalidate()
+    await port.refresh_pnl()
+    assert port._ledger["loss"] == pytest.approx(-1.2)
+    assert port.gates().daily_limit
+
+
+async def test_daily_reset_starts_a_new_loss_ledger():
+    market = make_market()
+    bot = _bot(market)
+    bot.autotrade.start()
+    _book_results(bot, -1.5)
+    port = bot._autotrade_port
+    port.invalidate()
+    await port.refresh_pnl()
+    assert port.gates().daily_limit
+    with session_scope() as session:
+        bot.portfolio.reset_daily(session, "paper")
+    port.invalidate()
+    await port.refresh_pnl()
+    assert not port.gates().daily_limit
