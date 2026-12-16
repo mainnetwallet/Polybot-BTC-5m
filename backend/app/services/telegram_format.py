@@ -127,12 +127,12 @@ def guard_alert(title: str, details: Rows, resume_minutes: int | None, resume_at
 
 
 def auto_daily_stop(
-    *, loss: float, limit: float, losses: int, win: float, wins: int, started: bool = True
+    *, loss: float, limit: float, losses: int, win: float, wins: int, who: str = "Auto Trade"
 ) -> str:
-    """Auto Trade stopped buying for the day: the losing trades alone added up to the daily loss limit."""
+    """Buying stopped for the day: the losing trades alone added up to the daily loss limit."""
     net = win + loss
     return _join(
-        "🛑 <b>Auto Trade stopped for today</b> · daily stop loss reached",
+        f"🛑 <b>{esc(who)} stopped for today</b> · daily stop loss reached",
         table(
             (
                 ("Losses", f"-${abs(loss):.2f}  ({losses} trades)"),
@@ -142,7 +142,7 @@ def auto_daily_stop(
             )
         ),
         "Why no trade: the daily stop loss adds up the losing trades only, wins do not pay them back. "
-        "No new Auto Trade buys until the next day (00:00 UTC). An open position is still managed and sold.",
+        f"No new {esc(who)} buys until the next day (00:00 UTC). An open position is still managed and sold.",
     )
 
 

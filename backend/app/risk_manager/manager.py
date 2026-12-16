@@ -39,6 +39,13 @@ class RiskContext:
     # Non-empty = new buys are switched off (a buy guard tripped or the operator turned buying off); the text
     # says why. Exits (take-profit / stop-loss) never go through the risk manager, so they keep running.
     buys_blocked: str = ""
+    # The losing results of today added up (<= 0), which is what the daily loss limit looks at: a win never pays a
+    # loss back. None = not given, the limit falls back to daily_pnl.
+    daily_loss: float | None = None
+
+    @property
+    def limit_loss(self) -> float:
+        return self.daily_pnl if self.daily_loss is None else self.daily_loss
 
 
 class RiskManager:
@@ -221,9 +228,9 @@ class RiskManager:
                 "insufficient_balance",
                 f"balance {ctx.account_balance:.2f} < trade amount {notional:.2f}",
             )
-        if config.max_daily_loss > 0 and ctx.daily_pnl <= -config.max_daily_loss + 1e-9:
+        if config.max_daily_loss > 0 and ctx.limit_loss <= -config.max_daily_loss + 1e-9:
             return RiskDecision(
-                False, "daily_loss_limit", f"daily pnl {ctx.daily_pnl:.2f} hit stop loss"
+                False, "daily_loss_limit", f"losses today {ctx.limit_loss:.2f} hit stop loss"
             )
         if config.daily_profit_target > 0 and ctx.daily_pnl >= config.daily_profit_target - 1e-9:
             return RiskDecision(

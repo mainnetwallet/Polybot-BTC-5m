@@ -97,7 +97,7 @@ object SettingsSpec {
 
         SettingField("trade_amount_usdc", "Order notional", "USDC spent per marketable buy.", num(0.01, 100_000.0, suffix = "USDC")),
         SettingField("max_execution_price", "Max execution price", "Hard ceiling for the live ask. At least the trigger and the stage 2/3 triggers.", num(0.01, 1.0)),
-        SettingField("max_daily_loss", "Daily loss stop", "Risk halt once the day's PnL falls to this loss.", num(0.0, null, suffix = "USDC")),
+        SettingField("max_daily_loss", "Daily loss stop", "Risk halt once the losing trades of the day add up to this (wins do not offset them).", num(0.0, null, suffix = "USDC")),
         SettingField("daily_profit_target", "Daily profit target", "Risk halt once the day's PnL reaches this profit.", num(0.0, null, suffix = "USDC")),
         SettingField("max_trades_per_day", "Max trades / day", "Hard cap on submitted entries per day.", num(1.0, 10_000.0, true)),
         SettingField("max_open_positions", "Max open positions", "Maximum concurrent open positions in the active mode.", num(0.0, 100.0, true)),

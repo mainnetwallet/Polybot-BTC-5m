@@ -151,11 +151,11 @@ class BotPort:
 
     @staticmethod
     def _read_global_halt(mode: str, portfolio, marks: dict, include_unrealized: bool, limit: float) -> bool:
-        """The strategy's daily loss stop, computed as the dashboard does (stage trades only)."""
+        """The strategy's daily loss stop: the losing stage trades of today added up (wins do not offset them)."""
         with session_scope() as session:
             unrealized = portfolio.unrealized_pnl(session, mode, marks, include_tap=False)
-            summary = portfolio.pnl_summary(session, mode, unrealized, include_tap=False)
-        return summary["daily_pnl" if include_unrealized else "realized_pnl"] <= -limit + 1e-9
+            loss = portfolio.stage_loss_for_limit(session, mode, unrealized, include_unrealized)
+        return loss <= -limit + 1e-9  # the losing trades added up: wins never pay a loss back
 
     @staticmethod
     def _read_ledger(mode: str, portfolio) -> dict:

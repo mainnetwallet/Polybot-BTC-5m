@@ -209,7 +209,9 @@ async def test_global_daily_loss_stop_blocks_auto_trade():
     limit = bot.runtime.get().max_daily_loss or 1.0
     with session_scope() as session:
         bot.runtime.update(session, {"max_daily_loss": limit})
-    bot.portfolio.pnl_summary = lambda *a, **k: {"daily_pnl": -limit, "realized_pnl": -limit}
+    with session_scope() as session:  # stage trades lost the limit, a stage win on top does not pay it back
+        bot.portfolio.record_result(session, "paper", "", -limit)
+        bot.portfolio.record_result(session, "paper", "", 5.0)
     assert not bot._autotrade_port.gates().daily_limit
     bot.autotrade.start()
     bot._autotrade_port.invalidate()

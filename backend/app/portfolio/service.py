@@ -6,6 +6,7 @@ import re
 from datetime import datetime, time, timezone
 
 from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config.settings import Settings
@@ -55,6 +56,8 @@ DAILY_RESET_KEY = "daily_reset_at:{mode}"
 ORDERS_CLEARED_KEY = "orders_cleared_before:{mode}"
 # Auto Trade's result ledger for the current daily window: every closed trade, win or loss, one by one.
 AUTO_LEDGER_KEY = "auto_ledger:{mode}"
+# ... and the same for the strategy stages 0-3 (tag ""), which the global daily loss limit watches.
+STAGE_LEDGER_KEY = "stage_ledger:{mode}"
 
 
 class Portfolio:
@@ -77,33 +80,43 @@ class Portfolio:
                 floor = marker
         return floor
 
-    # ------------------------------------------------------------------ Auto Trade result ledger
-    def record_auto_result(self, session: Session, mode: str, pnl: float) -> None:
-        """Book one Auto Trade result (a sale or a settlement) in today's ledger.
+    # ------------------------------------------------------------------ daily result ledgers
+    # One ledger for Auto Trade (tag "auto") and one for the strategy stages (tag ""). One-tap trades have none:
+    # they are manual and never count against a limit. A daily loss limit adds up the LOSING results only.
+    @staticmethod
+    def _ledger_key(mode: str, tag: str) -> str | None:
+        if tag == AUTO_TAG:
+            return AUTO_LEDGER_KEY.format(mode=mode)
+        if tag == "":
+            return STAGE_LEDGER_KEY.format(mode=mode)
+        return None
 
-        The daily loss limit adds up the losing results only: a win never pays a loss back. A zero result
-        is not a trade and is not booked.
+    def record_result(self, session: Session, mode: str, tag: str, pnl: float) -> None:
+        """Book one result (a sale or a settlement) in today's ledger of that tag.
+
+        A win never pays a loss back. A zero result is not a trade and is not booked.
         """
-        if abs(pnl) < 1e-9:
+        if abs(pnl) < 1e-9 or self._ledger_key(mode, tag) is None:
             return
-        ledger = self.auto_ledger(session, mode)
+        ledger = self.ledger(session, mode, tag, persist=True)
         if pnl < 0:
             ledger["loss"] = round(ledger["loss"] + pnl, 10)
             ledger["losses"] += 1
         else:
             ledger["win"] = round(ledger["win"] + pnl, 10)
             ledger["wins"] += 1
-        self._store_auto_ledger(session, mode, ledger)
+        self._store_ledger(session, mode, tag, ledger)
 
-    def auto_ledger(self, session: Session, mode: str) -> dict:
-        """Today's Auto Trade results: {floor, loss (<= 0), win (>= 0), losses, wins}.
+    def ledger(self, session: Session, mode: str, tag: str, persist: bool = False) -> dict:
+        """Today's results: {floor, loss (<= 0), win (>= 0), losses, wins}.
 
-        A new daily window (UTC midnight or a manual daily reset) starts an empty ledger. The first read of a
-        window with no ledger yet (e.g. right after an update) is seeded from today's positions.
+        A new daily window (UTC midnight or a manual daily reset) starts an empty ledger. The first read when no
+        ledger was ever kept (e.g. right after an update) is seeded from today's positions.
         """
+        key = self._ledger_key(mode, tag)
         floor = self.daily_floor(session, mode)
         stamp = floor.isoformat()
-        row = session.get(BotSetting, AUTO_LEDGER_KEY.format(mode=mode))
+        row = session.get(BotSetting, key) if key else None
         if row is not None and isinstance(row.value, dict) and row.value.get("floor") == stamp:
             value = row.value
             return {
@@ -115,11 +128,10 @@ class Portfolio:
             }
         ledger = {"floor": stamp, "loss": 0.0, "win": 0.0, "losses": 0, "wins": 0}
         if row is None or not isinstance(row.value, dict):
-            # no ledger has ever been kept: rebuild from today's positions, one result per position
             values = session.execute(
                 select(Position.realized_pnl).where(
                     Position.mode == mode,
-                    Position.tag == AUTO_TAG,
+                    Position.tag == tag,
                     (Position.closed_at >= floor) | ((Position.status == "open") & (Position.updated_at >= floor)),
                 )
             ).scalars().all()
@@ -130,18 +142,43 @@ class Portfolio:
                 elif value > 1e-9:
                     ledger["win"] = round(ledger["win"] + value, 10)
                     ledger["wins"] += 1
-        self._store_auto_ledger(session, mode, ledger)
+        if persist:
+            self._store_ledger(session, mode, tag, ledger)
         return ledger
 
-    @staticmethod
-    def _store_auto_ledger(session: Session, mode: str, ledger: dict) -> None:
-        key = AUTO_LEDGER_KEY.format(mode=mode)
+    def _store_ledger(self, session: Session, mode: str, tag: str, ledger: dict) -> None:
+        key = self._ledger_key(mode, tag)
+        if key is None:
+            return
         row = session.get(BotSetting, key)
         if row is None:
-            session.add(BotSetting(key=key, value=dict(ledger)))
-        else:
-            row.value = dict(ledger)  # a new dict object: the JSON column sees the change
+            try:
+                with session.begin_nested():  # two threads may create the first row at the same moment
+                    session.add(BotSetting(key=key, value=dict(ledger)))
+                return
+            except IntegrityError:
+                row = session.get(BotSetting, key)
+        row.value = dict(ledger)  # a new dict object: the JSON column sees the change
         session.flush()
+
+    def record_auto_result(self, session: Session, mode: str, pnl: float) -> None:
+        self.record_result(session, mode, AUTO_TAG, pnl)
+
+    def auto_ledger(self, session: Session, mode: str) -> dict:
+        return self.ledger(session, mode, AUTO_TAG)
+
+    def stage_ledger(self, session: Session, mode: str) -> dict:
+        return self.ledger(session, mode, "")
+
+    def stage_loss_for_limit(
+        self, session: Session, mode: str, unrealized: float, include_unrealized: bool
+    ) -> float:
+        """What the strategy's daily loss limit looks at (<= 0): the losing results of today, plus the open
+        positions' loss when DAILY_LIMIT_INCLUDE_UNREALIZED is on. Wins never offset any of it."""
+        loss = self.stage_ledger(session, mode)["loss"]
+        if include_unrealized:
+            loss += min(float(unrealized), 0.0)
+        return loss
 
     def reset_daily(self, session: Session, mode: str) -> None:
         """Zero today's trade count and daily profit/loss without deleting any history."""
@@ -338,8 +375,8 @@ class Portfolio:
         ).scalar_one_or_none()
         if position is None or position.size <= 0:
             return 0.0
-        if position.tag == AUTO_TAG:
-            self.auto_ledger(session, mode)  # make sure today's ledger exists before this sale changes the row
+        if position.tag in (AUTO_TAG, ""):
+            self.ledger(session, mode, position.tag, persist=True)  # make sure today's ledger exists before this sale changes the row
 
         reported = sum(p.size for p in report.fills)
         sold = min(reported, position.size)
@@ -377,8 +414,7 @@ class Portfolio:
             position.closed_at = utcnow()
         else:
             position.avg_price = round(position.cost_basis / position.size, 8)
-        if position.tag == AUTO_TAG:
-            self.record_auto_result(session, mode, position.realized_pnl - pnl_before)
+        self.record_result(session, mode, position.tag, position.realized_pnl - pnl_before)
 
         if mode == "paper":
             account = self.account(session, "paper")
@@ -511,13 +547,12 @@ class Portfolio:
         closed: list[Position] = []
         total_payout = 0.0
         for position in positions:
-            if position.tag == AUTO_TAG:
-                self.auto_ledger(session, mode)  # exists before the settlement changes the row
+            if position.tag in (AUTO_TAG, ""):
+                self.ledger(session, mode, position.tag, persist=True)  # exists before the settlement changes the row
             payout = position.size if position.side == outcome else 0.0
             pnl = round(payout - position.cost_basis - position.fees, 10)
             position.realized_pnl = round(position.realized_pnl + pnl, 10)  # keeps earlier sale PnL
-            if position.tag == AUTO_TAG:
-                self.record_auto_result(session, mode, pnl)
+            self.record_result(session, mode, position.tag, pnl)
             position.unrealized_pnl = 0.0
             position.status = "closed"
             position.resolution = outcome
@@ -536,9 +571,10 @@ class Portfolio:
         marker = session.get(BotSetting, ORDERS_CLEARED_KEY.format(mode="paper"))
         if marker is not None:
             session.delete(marker)
-        ledger = session.get(BotSetting, AUTO_LEDGER_KEY.format(mode="paper"))
-        if ledger is not None:
-            session.delete(ledger)
+        for key in (AUTO_LEDGER_KEY, STAGE_LEDGER_KEY):
+            ledger = session.get(BotSetting, key.format(mode="paper"))
+            if ledger is not None:
+                session.delete(ledger)
         account = self.account(session, "paper")
         account.balance = float(balance)
         account.starting_balance = float(balance)

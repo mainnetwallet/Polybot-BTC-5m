@@ -423,7 +423,7 @@ export const FIELDS: FieldSpec[] = [
   {
     key: "max_daily_loss",
     label: "Daily loss stop",
-    hint: "Risk halt once the day's PnL falls to this loss.",
+    hint: "Risk halt once the losing trades of the day add up to this (wins do not offset them).",
     kind: "number",
     step: "0.5",
     min: "0",

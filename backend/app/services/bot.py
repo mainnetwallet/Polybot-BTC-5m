@@ -177,6 +177,7 @@ class TradingBot:
         self._last_resolution_poll = 0.0
         self._last_live_reconcile = 0.0
         self._risk_halt_reason: str | None = None
+        self._stage_alerted_floor: str | None = None  # daily window the strategy "daily stop loss" alert went out for
         self._tick_pending = False
         self._trade_task: asyncio.Task | None = None
         self._trade_dirty = False
@@ -1342,6 +1343,23 @@ class TradingBot:
         except Exception as exc:  # price history must never break trading
             logger.warning("price persist failed: %s", exc)
 
+    def _alert_stage_daily_stop(self, limit: float, loss: float, ledger: dict) -> None:
+        """Telegram, once per daily window: the losing trades alone reached the daily stop loss, so no buys today."""
+        if limit <= 0 or loss > -limit + 1e-9 or self._stage_alerted_floor == ledger["floor"]:
+            return
+        self._stage_alerted_floor = ledger["floor"]
+        self.logs.log(
+            "CRITICAL", "risk",
+            f"daily stop loss reached: losses {loss:.2f} (limit {limit:.2f}). No new buys today.",
+            mode=self._mode,
+        )
+        self._notify_telegram(
+            tg.auto_daily_stop(
+                loss=loss, limit=limit, losses=ledger["losses"], win=ledger["win"], wins=ledger["wins"],
+                who="Strategy",
+            )
+        )
+
     def _risk_context(
         self, market: MarketInfo, config, now_ms: int, gap_inputs: tuple | None = None
     ) -> RiskContext:
@@ -1355,6 +1373,12 @@ class TradingBot:
             summary = self.portfolio.pnl_summary(session, self._mode, unrealized, include_tap=False)
             # daily loss / profit limits: realized pnl only unless DAILY_LIMIT_INCLUDE_UNREALIZED=true
             pnl = summary["daily_pnl"] if self.settings.daily_limit_include_unrealized else summary["realized_pnl"]
+            # the daily LOSS limit adds up the losing trades only: a win never pays a loss back (the profit target
+            # above keeps looking at the net result)
+            daily_loss = self.portfolio.stage_loss_for_limit(
+                session, self._mode, unrealized, self.settings.daily_limit_include_unrealized
+            )
+            ledger = self.portfolio.stage_ledger(session, self._mode)
             trades_today = self.portfolio.trades_today(session, self._mode)
             # max_open_positions is a per-market cap: a position from an earlier 5-minute
             # window that is still waiting to settle must not block the current market.
@@ -1399,6 +1423,7 @@ class TradingBot:
             open_positions = len(exposure_keys)
             exposed_sides = frozenset(side for _, side in exposure_keys)
             balance = self._balance(session)
+        self._alert_stage_daily_stop(config.max_daily_loss, daily_loss, ledger)
         remaining = market.remaining_seconds()
         btc_price, price_to_beat, gap_issue = gap_inputs if gap_inputs is not None else self.btc.gap_inputs(market)
         return RiskContext(
@@ -1406,6 +1431,7 @@ class TradingBot:
             kill_switch=self._kill_switch,
             account_balance=balance,
             daily_pnl=pnl,
+            daily_loss=daily_loss,
             trades_today=trades_today,
             open_positions=open_positions,
             market_active=True,
@@ -2859,6 +2885,9 @@ class TradingBot:
             # the daily limits (and the "risk halt" shown from them) only look at the strategy stages
             unrealized_stages = self.portfolio.unrealized_pnl(session, mode, marks, include_tap=False)
             pnl_limits = self.portfolio.pnl_summary(session, mode, unrealized_stages, include_tap=False)
+            pnl_limits["daily_loss"] = self.portfolio.stage_loss_for_limit(
+                session, mode, unrealized_stages, self.settings.daily_limit_include_unrealized
+            )
             trades_today = self.portfolio.trades_today(session, mode)
             open_orders = session.execute(
                 select(Order).where(
@@ -3026,7 +3055,7 @@ class TradingBot:
         risk_halt = None
         if self._risk_halt_reason:
             risk_halt = self._risk_halt_reason
-        elif limit_pnl <= -config.max_daily_loss and config.max_daily_loss > 0:
+        elif pnl_limits["daily_loss"] <= -config.max_daily_loss and config.max_daily_loss > 0:
             risk_halt = "daily_loss_limit"
         elif config.daily_profit_target > 0 and limit_pnl >= config.daily_profit_target:
             risk_halt = "daily_profit_target"
@@ -3040,6 +3069,7 @@ class TradingBot:
                 "kill_switch": self._kill_switch,
                 "started_at": iso_z(self._started_at),
                 "risk_halt": risk_halt,
+                "daily_loss": round(pnl_limits["daily_loss"], 6),
             },
             "market": market_payload,
             "books": {
