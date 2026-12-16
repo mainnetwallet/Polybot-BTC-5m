@@ -23,7 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -31,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.mainnetwallet.polybot.data.ActionResult
 import com.mainnetwallet.polybot.data.model.AutoTradeDecision
 import com.mainnetwallet.polybot.data.model.AutoTradeSideMetrics
 import com.mainnetwallet.polybot.data.model.AutoTradeState
@@ -42,7 +40,6 @@ import com.mainnetwallet.polybot.domain.AutoTradeSpec
 import com.mainnetwallet.polybot.domain.Tone
 import com.mainnetwallet.polybot.domain.autoTradeReasonText
 import com.mainnetwallet.polybot.ui.Fmt
-import com.mainnetwallet.polybot.ui.LocalUi
 import com.mainnetwallet.polybot.ui.components.EmptyState
 import com.mainnetwallet.polybot.ui.components.Label
 import com.mainnetwallet.polybot.ui.components.ProCard
@@ -55,7 +52,6 @@ import com.mainnetwallet.polybot.ui.safety.ConfirmDialog
 import com.mainnetwallet.polybot.ui.theme.Mono
 import com.mainnetwallet.polybot.ui.theme.Poly
 import com.mainnetwallet.polybot.ui.theme.Space
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -300,16 +296,14 @@ private fun FieldRow(
 @Composable
 fun SettingsCard(
     saved: Map<String, JsonElement>?,
-    onSave: suspend (Map<String, String>) -> ActionResult,
-    onReset: suspend () -> ActionResult,
+    draft: Map<String, String>,
+    onDraftChange: (Map<String, String>) -> Unit,
+    busy: Boolean,
+    onSave: () -> Unit,
+    onReset: () -> Unit,
 ) {
-    val host = LocalUi.current
-    val scope = rememberCoroutineScope()
     var open by rememberSaveable { mutableStateOf("entry") }
-    var busy by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
-    // a new server copy (after Save or Reset) restarts the draft from it
-    var draft by remember(saved) { mutableStateOf(AutoTradeSpec.toDraft(saved ?: emptyMap())) }
 
     ProCard {
         ProSectionHeader("Settings", subtitle = "Saved on the PC; the next evaluation uses them")
@@ -355,7 +349,7 @@ fun SettingsCard(
                             field = field,
                             value = draft[field.key].orEmpty(),
                             error = errors[field.key],
-                            onChange = { text -> draft = draft + (field.key to text) },
+                            onChange = { text -> onDraftChange(draft + (field.key to text)) },
                         )
                     }
                 }
@@ -363,14 +357,7 @@ fun SettingsCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         }
         Button(
-            onClick = {
-                busy = true
-                scope.launch {
-                    val result = onSave(draft)
-                    busy = false
-                    host.report(result)
-                }
-            },
+            onClick = onSave,
             enabled = !busy && dirty && errors.isEmpty(),
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Save settings") }
@@ -393,14 +380,7 @@ fun SettingsCard(
             title = "Reset Auto Trade settings?",
             text = "Every Auto Trade setting goes back to the PC's defaults (.env values).",
             confirmLabel = "Reset",
-            onConfirm = {
-                scope.launch {
-                    busy = true
-                    val result = onReset()
-                    busy = false
-                    host.report(result)
-                }
-            },
+            onConfirm = onReset,
             onDismiss = { confirmReset = false },
             destructive = true,
         )

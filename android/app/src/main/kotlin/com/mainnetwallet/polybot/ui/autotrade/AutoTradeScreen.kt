@@ -23,6 +23,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +36,7 @@ import com.mainnetwallet.polybot.data.ActionResult
 import com.mainnetwallet.polybot.data.model.AutoTradePosition
 import com.mainnetwallet.polybot.data.model.AutoTradeState
 import com.mainnetwallet.polybot.data.model.Modes
+import com.mainnetwallet.polybot.domain.AutoTradeSpec
 import com.mainnetwallet.polybot.domain.autoTradeHasPosition
 import com.mainnetwallet.polybot.domain.autoTradeReasonText
 import com.mainnetwallet.polybot.domain.autoTradeStatusView
@@ -46,6 +49,7 @@ import com.mainnetwallet.polybot.ui.components.Pill
 import com.mainnetwallet.polybot.ui.components.PolyPullToRefresh
 import com.mainnetwallet.polybot.ui.components.ProCard
 import com.mainnetwallet.polybot.ui.components.ProSectionHeader
+import com.mainnetwallet.polybot.ui.components.SegmentedTabs
 import com.mainnetwallet.polybot.ui.components.SidePill
 import com.mainnetwallet.polybot.ui.components.SkeletonCard
 import com.mainnetwallet.polybot.ui.components.ToneChip
@@ -60,10 +64,19 @@ import kotlinx.coroutines.launch
 
 private enum class AutoDialog { StartPaper, StartLive, Sell }
 
+/** The sub-tabs of the page, so that each part has its own screen instead of one long scroll. */
+private enum class AutoTab(val label: String) {
+    Live("Live"),
+    Guards("Guards"),
+    Log("Log"),
+    History("History"),
+    Setup("Setup"),
+}
+
 /**
- * Auto Trade tab: its own Start/Stop (independent from the engine controls in the top bar), the live market, the
- * open position, the guards, the decision feed, the settings and the trade history. The page re-reads the PC every
- * second while it is on screen.
+ * Auto Trade tab, split into sub-tabs: Live (its own Start/Stop, independent from the engine controls in the top
+ * bar, the live market and the open position), Guards, Log (the decision feed), History and Setup (the settings).
+ * The page re-reads the PC every second while it is on screen.
  */
 @Composable
 fun AutoTradeScreen(modifier: Modifier = Modifier) {
@@ -74,6 +87,11 @@ fun AutoTradeScreen(modifier: Modifier = Modifier) {
     var refreshing by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<AutoDialog?>(null) }
+    var tab by rememberSaveable { mutableStateOf(AutoTab.Live) }
+    // keeps the scroll position and the open settings group of each sub-tab
+    val tabStates = rememberSaveableStateHolder()
+    // Unsaved setting edits live here so that switching sub-tabs keeps them; a new server copy restarts the draft.
+    var draft by remember(page.settings) { mutableStateOf(AutoTradeSpec.toDraft(page.settings ?: emptyMap())) }
 
     // Poll only while the tab is visible and the app is in the foreground.
     LifecycleStartEffect(vm) {
@@ -123,44 +141,70 @@ fun AutoTradeScreen(modifier: Modifier = Modifier) {
                 }
             }
         } else {
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(Space.md),
-                verticalArrangement = Arrangement.spacedBy(Space.sm),
-            ) {
-                item(key = "header") {
-                    HeaderCard(
-                        state = state,
-                        error = page.error,
-                        busy = busy,
-                        onStart = {
-                            host.tap()
-                            dialog = if (state.mode == Modes.LIVE) AutoDialog.StartLive else AutoDialog.StartPaper
-                        },
-                        onStop = {
-                            host.tap()
-                            perform { vm.stop() }
-                        },
-                    )
-                }
-                item(key = "live") { LivePanel(state) }
-                state.position?.let { position ->
-                    item(key = "position") {
-                        PositionCard(position = position, busy = busy, onSell = {
-                            host.tap()
-                            dialog = AutoDialog.Sell
-                        })
+            Column(Modifier.fillMaxSize()) {
+                SegmentedTabs(
+                    labels = AutoTab.entries.map { it.label },
+                    selected = tab.ordinal,
+                    onSelect = { tab = AutoTab.entries[it] },
+                    modifier = Modifier.padding(start = Space.md, top = Space.sm, end = Space.md),
+                    // a bubble on Live while a position is open
+                    counts = listOf(if (state.position != null) 1 else 0),
+                )
+                val listModifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                tabStates.SaveableStateProvider(tab.name) {
+                    LazyColumn(
+                        listModifier,
+                        contentPadding = PaddingValues(Space.md),
+                        verticalArrangement = Arrangement.spacedBy(Space.sm),
+                    ) {
+                        when (tab) {
+                            AutoTab.Live -> {
+                                item(key = "header") {
+                                    HeaderCard(
+                                        state = state,
+                                        error = page.error,
+                                        busy = busy,
+                                        onStart = {
+                                            host.tap()
+                                            dialog = if (state.mode == Modes.LIVE) AutoDialog.StartLive
+                                            else AutoDialog.StartPaper
+                                        },
+                                        onStop = {
+                                            host.tap()
+                                            perform { vm.stop() }
+                                        },
+                                    )
+                                }
+                                item(key = "live") { LivePanel(state) }
+                                state.position?.let { position ->
+                                    item(key = "position") {
+                                        PositionCard(position = position, busy = busy, onSell = {
+                                            host.tap()
+                                            dialog = AutoDialog.Sell
+                                        })
+                                    }
+                                }
+                            }
+                            AutoTab.Guards -> item(key = "guards") { GuardsCard(state, page.settings) }
+                            AutoTab.Log -> item(key = "decisions") { DecisionsCard(page.decisions) }
+                            AutoTab.History -> item(key = "history") { HistoryCard(page.trades) }
+                            AutoTab.Setup -> item(key = "settings") {
+                                SettingsCard(
+                                    saved = page.settings,
+                                    draft = draft,
+                                    onDraftChange = { draft = it },
+                                    busy = busy,
+                                    onSave = {
+                                        val edited = draft
+                                        perform { vm.saveSettings(edited) }
+                                    },
+                                    onReset = { perform { vm.resetSettings() } },
+                                )
+                            }
+                        }
                     }
-                }
-                item(key = "guards") { GuardsCard(state, page.settings) }
-                item(key = "decisions") { DecisionsCard(page.decisions) }
-                item(key = "history") { HistoryCard(page.trades) }
-                item(key = "settings") {
-                    SettingsCard(
-                        saved = page.settings,
-                        onSave = { draft -> vm.saveSettings(draft) },
-                        onReset = { vm.resetSettings() },
-                    )
                 }
             }
         }
