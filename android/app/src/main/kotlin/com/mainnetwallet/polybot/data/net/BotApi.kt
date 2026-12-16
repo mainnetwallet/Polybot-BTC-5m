@@ -172,6 +172,13 @@ class BotApi(private val client: ApiClient) {
     suspend fun autoTradeSellAll(): AutoTradeState =
         call("POST", "/api/autotrade/sell-all", AutoTradeState.serializer(), JsonObject(emptyMap()))
 
+    /** Starts today's loss / profit count again from zero, so a reached daily limit stops blocking Auto Trade. */
+    suspend fun autoTradeResetDaily(): AutoTradeState =
+        call(
+            "POST", "/api/autotrade/daily/reset", AutoTradeState.serializer(),
+            buildJsonObject { put("confirm", true) },
+        )
+
     suspend fun autoTradeTrades(mode: String, limit: Int = 100): AutoTradeTrades =
         call("GET", "/api/autotrade/trades?mode=$mode&limit=$limit", AutoTradeTrades.serializer())
 

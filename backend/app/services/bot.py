@@ -1941,6 +1941,7 @@ class TradingBot:
             with session_scope() as session:
                 self.portfolio.reset_daily(session, self._mode)
             self._risk_halt_reason = None
+            self._autotrade_port.reset_daily_state()  # Auto Trade judges its daily limits again from zero
             self.orders.reset_trigger_cache()
             self.logs.log(
                 "WARNING",

@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Query
 
-from app.api.schemas import StartRequest
+from app.api.schemas import ResetDailyRequest, StartRequest
 from app.autotrade import views
 from app.autotrade.config import OVERRIDABLE
 from app.database.session import session_scope
@@ -54,6 +54,17 @@ def register_routes(router: APIRouter, bot, resolve_mode) -> None:
     @router.post("/autotrade/stop")
     async def stop() -> dict:
         await bot.stop_autotrade()
+        return await views.state_payload(bot)
+
+    @router.post("/autotrade/daily/reset")
+    async def reset_daily_limit(request: ResetDailyRequest) -> dict:
+        """Start today's loss / profit count again from zero, so Auto Trade can be started after a daily limit."""
+        if not request.confirm:
+            raise HTTPException(status_code=400, detail="confirm must be true")
+        try:
+            await bot.reset_daily_stats()
+        except BotError as exc:
+            raise _bad(exc) from exc
         return await views.state_payload(bot)
 
     @router.post("/autotrade/sell-all")

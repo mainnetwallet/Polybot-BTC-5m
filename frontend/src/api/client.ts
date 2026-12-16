@@ -205,6 +205,8 @@ export const api = {
       }),
     stop: () => request<AutoTradeState>("/api/autotrade/stop", { method: "POST" }),
     sellAll: () => request<AutoTradeState>("/api/autotrade/sell-all", { method: "POST" }),
+    resetDaily: () =>
+      request<AutoTradeState>("/api/autotrade/daily/reset", { method: "POST", body: JSON.stringify({ confirm: true }) }),
     trades: (mode: Mode, limit = 100) => request<AutoTradeTrades>(`/api/autotrade/trades?mode=${mode}&limit=${limit}`),
     decisions: () => request<AutoTradeDecision[]>("/api/autotrade/decisions"),
   },

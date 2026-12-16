@@ -18,7 +18,7 @@ export function AutoTrade() {
   return (
     <div className="space-y-5">
       {at.error ? <div className="panel border-down/30 p-3 text-[12.5px] text-down">{at.error}</div> : null}
-      <AutoTradeHeader view={at.state} mode={mode} killSwitch={killSwitch} busy={false} onStart={at.start} onStop={at.stop} />
+      <AutoTradeHeader view={at.state} mode={mode} killSwitch={killSwitch} busy={false} onStart={at.start} onStop={at.stop} onResetDaily={at.resetDaily} />
       <LivePanel state={at.state} sellPrice={at.settings?.sell_price ?? null} />
       <PositionCard view={at.state} onSell={at.sellAll} />
       <GuardPanel state={at.state} settings={at.settings} />

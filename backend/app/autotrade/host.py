@@ -53,6 +53,13 @@ class BotPort:
     def _key(self, market_id: str) -> tuple[str, str]:
         return (self._bot._mode, market_id)
 
+    def reset_daily_state(self) -> None:
+        """A manual daily reset happened: forget the cached limit state so the next check starts from zero."""
+        self._ledger = None
+        self._global_halt = None
+        self._alerted_floor = None
+        self._pnl_at = 0.0
+
     def invalidate(self, market_id: str | None = None) -> None:
         self._pnl_at = 0.0
         for key in list(self._cache):

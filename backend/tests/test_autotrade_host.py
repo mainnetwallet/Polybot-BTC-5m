@@ -344,3 +344,25 @@ async def test_daily_limit_turns_auto_trade_off(field, pnl):
     await _step(bot, market)
     assert not bot.autotrade.running
     assert _orders() == []
+
+
+@pytest.mark.parametrize("field,pnl", [("max_daily_loss", -1.0), ("daily_profit_target", 2.0)])
+async def test_daily_reset_lets_auto_trade_start_and_buy_again(field, pnl):
+    market = make_market(remaining=90)
+    bot = _bot(market)
+    bot.autotrade_settings._defaults.update(max_daily_loss=1.0, daily_profit_target=2.0)
+    await bot.start_autotrade()
+    _book_results(bot, pnl)
+    bot._autotrade_port.invalidate()
+    _quote(bot, market, 0.91, 0.90)
+    await _step(bot, market)
+    assert not bot.autotrade.running  # the limit turned it off
+
+    await bot.reset_daily_stats()
+    assert bot._autotrade_port._ledger is None  # the cached limit state is gone
+
+    await bot.start_autotrade()
+    _quote(bot, market, 0.91, 0.90)
+    await _step(bot, market)
+    assert bot.autotrade.running
+    assert len(_orders()) == 1  # it buys again

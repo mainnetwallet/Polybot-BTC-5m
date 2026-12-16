@@ -62,7 +62,7 @@ import com.mainnetwallet.polybot.ui.theme.Poly
 import com.mainnetwallet.polybot.ui.theme.Space
 import kotlinx.coroutines.launch
 
-private enum class AutoDialog { StartPaper, StartLive, Sell }
+private enum class AutoDialog { StartPaper, StartLive, Sell, ResetDaily }
 
 /** The sub-tabs of the page, so that each part has its own screen instead of one long scroll. */
 private enum class AutoTab(val label: String) {
@@ -175,6 +175,10 @@ fun AutoTradeScreen(modifier: Modifier = Modifier) {
                                             host.tap()
                                             perform { vm.stop() }
                                         },
+                                        onResetDaily = {
+                                            host.tap()
+                                            dialog = AutoDialog.ResetDaily
+                                        },
                                     )
                                 }
                                 item(key = "live") { LivePanel(state) }
@@ -235,6 +239,14 @@ fun AutoTradeScreen(modifier: Modifier = Modifier) {
             onDismiss = { dialog = null },
             destructive = true,
         )
+        AutoDialog.ResetDaily -> ConfirmDialog(
+            title = "Reset daily limit?",
+            text = "Today's Auto Trade loss and profit count go back to zero, so a reached daily limit stops " +
+                "blocking buys. Orders and positions stay. Then press Start Auto Trade again.",
+            confirmLabel = "Reset",
+            onConfirm = { perform { vm.resetDaily() } },
+            onDismiss = { dialog = null },
+        )
         null -> Unit
     }
 }
@@ -246,6 +258,7 @@ private fun HeaderCard(
     busy: Boolean,
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onResetDaily: () -> Unit,
 ) {
     val c = Poly.colors
     val scheme = MaterialTheme.colorScheme
@@ -286,6 +299,11 @@ private fun HeaderCard(
                     .height(56.dp),
             ) { Text("Start Auto Trade", style = MaterialTheme.typography.titleMedium) }
         }
+        OutlinedButton(
+            onClick = onResetDaily,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Reset daily limit") }
         if (autoTradeHasPosition(state.status) && !state.running) {
             Text(
                 "Stopped: no new buys. The open position is still sold at the target or held to settlement.",

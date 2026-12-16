@@ -21,6 +21,8 @@ export interface AutoTradeData {
   start: (phrase?: string) => Promise<ActionResult>;
   stop: () => Promise<ActionResult>;
   sellAll: () => Promise<ActionResult>;
+  /** Start today's loss / profit count again from zero (clears a reached daily limit). */
+  resetDaily: () => Promise<ActionResult>;
   saveSettings: (changes: Partial<AutoTradeSettings>) => Promise<ActionResult>;
   resetSettings: () => Promise<ActionResult>;
 }
@@ -150,6 +152,18 @@ export function useAutoTrade(): AutoTradeData {
     }
   }, [notify, loadTrades]);
 
+  const resetDaily = useCallback(async (): Promise<ActionResult> => {
+    try {
+      setState(await api.autotrade.resetDaily());
+      notify("success", "Daily limit reset", "Today's loss and profit count start again from zero. Start Auto Trade again.");
+      return { ok: true };
+    } catch (caught) {
+      const message = describe(caught);
+      notify("error", "Could not reset the daily limit", message);
+      return { ok: false, error: message };
+    }
+  }, [notify]);
+
   const saveSettings = useCallback(
     async (changes: Partial<AutoTradeSettings>): Promise<ActionResult> => {
       try {
@@ -177,5 +191,5 @@ export function useAutoTrade(): AutoTradeData {
     }
   }, [notify]);
 
-  return { state, decisions, trades, settings, error, start, stop, sellAll, saveSettings, resetSettings };
+  return { state, decisions, trades, settings, error, start, stop, sellAll, resetDaily, saveSettings, resetSettings };
 }

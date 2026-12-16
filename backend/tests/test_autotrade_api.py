@@ -82,3 +82,12 @@ def test_routes_need_the_token_when_one_is_set():
     assert client.post("/api/autotrade/start", json={}).status_code == 401
     ok = client.get("/api/autotrade/state", headers={"x-api-key": "secret-test-token"})
     assert ok.status_code == 200
+
+
+def test_daily_reset_route_needs_confirm_and_clears_the_limit():
+    bot = _bot(make_market(remaining=90))
+    client = _client(bot)
+    assert client.post("/api/autotrade/daily/reset", json={}).status_code == 400
+    state = client.post("/api/autotrade/daily/reset", json={"confirm": True})
+    assert state.status_code == 200
+    assert state.json()["running"] is False

@@ -134,6 +134,9 @@ class AutoTradeViewModel(private val api: BotApi) : ViewModel() {
         return result
     }
 
+    suspend fun resetDaily(): ActionResult =
+        act({ "Daily limit reset. Start Auto Trade again." }) { api.autoTradeResetDaily() }
+
     /** Validates the draft the same way the server does, sends only what changed and keeps the saved values. */
     suspend fun saveSettings(draft: Map<String, String>): ActionResult {
         val errors = AutoTradeSpec.validate(draft)

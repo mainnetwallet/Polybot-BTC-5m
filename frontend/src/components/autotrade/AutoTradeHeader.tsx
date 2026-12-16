@@ -115,10 +115,20 @@ interface HeaderProps {
   busy: boolean;
   onStart: (phrase: string) => Promise<{ ok: boolean; error?: string }>;
   onStop: () => Promise<{ ok: boolean; error?: string }>;
+  onResetDaily: () => Promise<{ ok: boolean; error?: string }>;
 }
 
-export function AutoTradeHeader({ view, mode, killSwitch, busy, onStart, onStop }: HeaderProps) {
+export function AutoTradeHeader({ view, mode, killSwitch, busy, onStart, onStop, onResetDaily }: HeaderProps) {
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+
+  const confirmReset = async () => {
+    setResetBusy(true);
+    const result = await onResetDaily();
+    setResetBusy(false);
+    if (result.ok) setResetOpen(false);
+  };
   const running = view?.running === true;
   const stillOpen = !running && view?.position != null;
 
@@ -137,6 +147,16 @@ export function AutoTradeHeader({ view, mode, killSwitch, busy, onStart, onStop 
         </p>
       </div>
 
+      <div className="flex flex-wrap items-center gap-3">
+      <button
+        type="button"
+        onClick={() => setResetOpen(true)}
+        disabled={busy || view === null}
+        className="btn px-4 py-3 text-[13px]"
+        title="Start today's loss / profit count again from zero"
+      >
+        Reset daily limit
+      </button>
       {running ? (
         <button
           type="button"
@@ -158,6 +178,30 @@ export function AutoTradeHeader({ view, mode, killSwitch, busy, onStart, onStop 
           Start Auto Trade
         </button>
       )}
+      </div>
+
+      <Modal
+        open={resetOpen}
+        onClose={() => setResetOpen(false)}
+        eyebrow="Daily limit"
+        title="Reset daily limit?"
+        subtitle="Today's Auto Trade loss and profit count go back to zero, so a reached daily limit stops blocking buys. Orders, positions and history stay. Then press Start Auto Trade again."
+        footer={
+          <>
+            <button type="button" onClick={() => setResetOpen(false)} className="btn">
+              Cancel
+            </button>
+            <button type="button" onClick={() => void confirmReset()} disabled={resetBusy} className="btn btn-primary">
+              {resetBusy ? "Resetting…" : "Reset daily limit"}
+            </button>
+          </>
+        }
+      >
+        <p className="text-[13px] leading-relaxed text-slate-300">
+          This also restarts the strategy's daily loss / profit count for the current mode, the same as the daily reset
+          in Settings.
+        </p>
+      </Modal>
 
       <StartModal
         open={confirmOpen}
