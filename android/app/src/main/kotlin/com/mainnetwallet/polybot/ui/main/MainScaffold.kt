@@ -125,19 +125,22 @@ fun MainScaffold(prefs: AppPrefs, snackbar: SnackbarHostState) {
 
     Scaffold(
         topBar = {
-            PolyTopBar(
-                live = live,
-                onTab = onTab || route == null,
-                onBack = if (!onTab && route != null) ({ nav.popBackStack() }) else null,
-                onSettings = { nav.navigate(ROUTE_SETTINGS) { launchSingleTop = true } },
-                title = {
-                    when {
-                        // Start/Stop, PAPER | LIVE and kill switch replace the old feed/mode badges.
-                        onTab || route == null -> if (hasSnapshot) EngineControls() else ConnectionPill(feed)
-                        else -> Text(routeTitle(route), style = MaterialTheme.typography.titleLarge)
-                    }
-                },
-            )
+            // The Auto tab has its own Start/Stop and mode pill: no engine controls or gear there.
+            if (route != Dest.AutoTrade.route) {
+                PolyTopBar(
+                    live = live,
+                    onTab = onTab || route == null,
+                    onBack = if (!onTab && route != null) ({ nav.popBackStack() }) else null,
+                    onSettings = { nav.navigate(ROUTE_SETTINGS) { launchSingleTop = true } },
+                    title = {
+                        when {
+                            // Start/Stop, PAPER | LIVE and kill switch replace the old feed/mode badges.
+                            onTab || route == null -> if (hasSnapshot) EngineControls() else ConnectionPill(feed)
+                            else -> Text(routeTitle(route), style = MaterialTheme.typography.titleLarge)
+                        }
+                    },
+                )
+            }
         },
         bottomBar = {
             PolyBottomBar(
