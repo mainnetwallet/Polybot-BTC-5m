@@ -38,12 +38,11 @@ class BotPort:
         self._bot = bot
         self._cache: dict[tuple[str, str], tuple[float, Holding | None]] = {}
         self._dirty: set[tuple[str, str]] = set()
-        # Today's Auto Trade LOSSES added up (<= 0): wins never pay a loss back (see Portfolio.record_auto_result)
-        self._pnl_today: float | None = None
+        # Today's Auto Trade results (see Portfolio.record_auto_result): losses never netted against wins
         self._ledger: dict | None = None
         self._alerted_floor: str | None = None  # the daily window the "stopped for today" alert went out for
         self._pnl_at = 0.0
-        self._global_halt = False
+        self._global_halt: str | None = None
         self._btc: tuple[int, BtcView] | None = None
         self._next_buy_at = 0.0
         self._next_sell_at = 0.0
@@ -123,39 +122,59 @@ class BotPort:
                 book = bot.data.books.get(token)
                 if book is None or book.age_ms() > limit:
                     stale = True
-        daily = bot._risk_halt_reason is not None or self._global_halt or (
-            cfg.max_daily_loss > 0 and self._pnl_today is not None and self._pnl_today <= -cfg.max_daily_loss
-        )
+        daily = self.limit_reached(cfg) is not None
         return Gates(kill_switch=bot._kill_switch, buy_guard_off=bot._buys_off, daily_limit=daily, stale=stale)
 
+    def limit_reached(self, cfg: AutoTradeConfig) -> str | None:
+        """Which daily loss / profit limit is hit (as of the last refresh_pnl), or None."""
+        ledger = self._ledger
+        if cfg.max_daily_loss > 0 and ledger is not None and ledger["loss"] <= -cfg.max_daily_loss + 1e-9:
+            return "daily loss limit"
+        # profit target looks at the net result of today's Auto Trade sales and settlements
+        if cfg.daily_profit_target > 0 and ledger is not None:
+            if ledger["win"] + ledger["loss"] >= cfg.daily_profit_target - 1e-9:
+                return "daily profit target"
+        if self._global_halt is not None:
+            return self._global_halt
+        if self._bot._risk_halt_reason is not None:
+            return str(self._bot._risk_halt_reason)
+        return None
+
     async def refresh_pnl(self) -> None:
-        """Re-judge the daily loss limits, at most every 2 s: Auto Trade's own and the global one."""
+        """Re-judge the daily loss / profit limits, at most every 2 s: Auto Trade's own and the global ones."""
         if time.monotonic() - self._pnl_at < 2.0:
             return
         bot = self._bot
         main = bot.runtime.get()
         cfg = bot.autotrade_settings.get()
+        ledger = await asyncio.to_thread(self._read_ledger, bot._mode, bot.portfolio)
+        self._ledger = ledger
         if cfg.max_daily_loss > 0:
-            ledger = await asyncio.to_thread(self._read_ledger, bot._mode, bot.portfolio)
-            self._ledger = ledger
-            self._pnl_today = ledger["loss"]
             self._alert_daily_stop(cfg.max_daily_loss, ledger)
-        halted = False
-        if main.max_daily_loss > 0:
+        halted = None
+        if main.max_daily_loss > 0 or main.daily_profit_target > 0:
             halted = await asyncio.to_thread(
                 self._read_global_halt, bot._mode, bot.portfolio, bot._marks(),
-                bot.settings.daily_limit_include_unrealized, main.max_daily_loss,
+                bot.settings.daily_limit_include_unrealized, main.max_daily_loss, main.daily_profit_target,
             )
         self._global_halt = halted
         self._pnl_at = time.monotonic()
 
     @staticmethod
-    def _read_global_halt(mode: str, portfolio, marks: dict, include_unrealized: bool, limit: float) -> bool:
-        """The strategy's daily loss stop: the losing stage trades of today added up (wins do not offset them)."""
+    def _read_global_halt(
+        mode: str, portfolio, marks: dict, include_unrealized: bool, max_loss: float, target: float
+    ) -> str | None:
+        """The strategy's daily limits. Loss: the losing stage trades added up. Profit: the net stage result."""
         with session_scope() as session:
             unrealized = portfolio.unrealized_pnl(session, mode, marks, include_tap=False)
             loss = portfolio.stage_loss_for_limit(session, mode, unrealized, include_unrealized)
-        return loss <= -limit + 1e-9  # the losing trades added up: wins never pay a loss back
+            summary = portfolio.pnl_summary(session, mode, unrealized, include_tap=False)
+        if max_loss > 0 and loss <= -max_loss + 1e-9:  # wins never pay a loss back
+            return "global daily loss limit"
+        pnl = summary["daily_pnl"] if include_unrealized else summary["realized_pnl"]
+        if target > 0 and pnl >= target - 1e-9:
+            return "global daily profit target"
+        return None
 
     @staticmethod
     def _read_ledger(mode: str, portfolio) -> dict:

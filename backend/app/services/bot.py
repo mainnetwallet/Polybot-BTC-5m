@@ -567,6 +567,12 @@ class TradingBot:
         await port.refresh(market_id)
         if self.autotrade.running:
             await port.refresh_pnl()
+            limit = port.limit_reached(cfg)
+            if limit is not None and self.autotrade.running:
+                # same as pressing Stop: no new buys, an open position is still managed
+                self.autotrade.stop()
+                self.logs.log("WARNING", "risk", f"auto trade turned OFF: {limit} reached", mode=self._mode)
+                self._schedule_broadcast()
         bids: dict[str, float | None] = {}
         for side in AUTO_SIDES:
             book = self.data.book_for(side)

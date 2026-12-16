@@ -165,6 +165,7 @@ export const GROUPS: GroupDef[] = [
     title: "Risk",
     fields: [
       { key: "max_daily_loss", label: "Max daily loss (USDC)", hint: "Adds up the losing trades only (wins do not pay them back). 0 = only the global limits apply", kind: "num", min: 0, max: 1_000_000, step: 1 },
+      { key: "daily_profit_target", label: "Daily profit target (USDC)", hint: "Net profit of the day; Auto Trade turns off when reached. 0 = only the global limits apply", kind: "num", min: 0, max: 1_000_000, step: 1 },
     ],
   },
 ];
@@ -183,6 +184,7 @@ export const DEFAULTS: AutoTradeSettings = {
   stop_loss_pct: 15,
   max_entries_per_market: 0,
   max_daily_loss: 1,
+  daily_profit_target: 0,
   min_gap_usd: 0,
   min_history_seconds: 2,
   crash_guard_enabled: true,

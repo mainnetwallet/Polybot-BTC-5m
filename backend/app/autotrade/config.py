@@ -40,6 +40,7 @@ class AutoTradeConfig(BaseModel):
     stop_loss_pct: float = Field(15.0, ge=0, le=99)
     max_entries_per_market: int = Field(0, ge=0, le=1000)
     max_daily_loss: float = Field(1.0, ge=0)
+    daily_profit_target: float = Field(0.0, ge=0)
     min_gap_usd: float = Field(0.0, ge=0, le=1_000_000)
     min_history_seconds: float = Field(2.0, ge=0, le=120)
 

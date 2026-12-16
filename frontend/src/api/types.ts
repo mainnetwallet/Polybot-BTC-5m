@@ -538,6 +538,7 @@ export interface AutoTradeSettings {
   stop_loss_pct: number;
   max_entries_per_market: number;
   max_daily_loss: number;
+  daily_profit_target: number;
   min_gap_usd: number;
   min_history_seconds: number;
   crash_guard_enabled: boolean;

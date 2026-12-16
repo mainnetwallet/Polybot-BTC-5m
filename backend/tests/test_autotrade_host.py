@@ -272,7 +272,7 @@ async def test_default_daily_loss_limit_of_1_usdc(exit_bid, buys_again):
     await _step(bot, market)
     assert len(_orders()) == (3 if buys_again else 2)
     if not buys_again:
-        assert bot.autotrade.last.reason == "DAILY_LIMIT"
+        assert not bot.autotrade.running  # limit reached: turned itself off
 
 
 def _book_results(bot, *results):
@@ -330,3 +330,17 @@ async def test_daily_reset_starts_a_new_loss_ledger():
     port.invalidate()
     await port.refresh_pnl()
     assert not port.gates().daily_limit
+
+
+@pytest.mark.parametrize("field,pnl", [("max_daily_loss", -1.0), ("daily_profit_target", 2.0)])
+async def test_daily_limit_turns_auto_trade_off(field, pnl):
+    market = make_market(remaining=90)
+    bot = _bot(market)
+    bot.autotrade_settings._defaults.update(max_daily_loss=1.0, daily_profit_target=2.0)
+    await bot.start_autotrade()
+    _book_results(bot, pnl)
+    bot._autotrade_port.invalidate()
+    _quote(bot, market, 0.91, 0.90)
+    await _step(bot, market)
+    assert not bot.autotrade.running
+    assert _orders() == []

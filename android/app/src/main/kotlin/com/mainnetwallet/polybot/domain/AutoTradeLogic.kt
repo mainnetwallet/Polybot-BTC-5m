@@ -164,6 +164,7 @@ object AutoTradeSpec {
             "risk", "Risk", null,
             listOf(
                 num("max_daily_loss", "Max daily loss (USDC)", "0 = only the global limits apply", 0.0, 1_000_000.0),
+                num("daily_profit_target", "Daily profit target (USDC)", "Auto Trade turns off when reached. 0 = only the global limits apply", 0.0, 1_000_000.0),
             ),
         ),
     )
@@ -182,6 +183,7 @@ object AutoTradeSpec {
         "stop_loss_pct" to JsonPrimitive(15.0),
         "max_entries_per_market" to JsonPrimitive(0),
         "max_daily_loss" to JsonPrimitive(1.0),
+        "daily_profit_target" to JsonPrimitive(0.0),
         "min_gap_usd" to JsonPrimitive(0.0),
         "min_history_seconds" to JsonPrimitive(2.0),
         "crash_guard_enabled" to JsonPrimitive(true),
