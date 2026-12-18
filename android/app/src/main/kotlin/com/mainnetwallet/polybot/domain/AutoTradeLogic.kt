@@ -105,11 +105,11 @@ object AutoTradeSpec {
             ),
         ),
         Group(
-            "gaptrend", "Gap trend guard", "Blocks UP while the BTC gap is falling and DOWN while it is rising.",
+            "gaptrend", "Gap trend guard", "Blocks UP if the falling BTC gap would drop below the minimum gap before the end (DOWN: rising).",
             listOf(
                 flag("gap_trend_guard_enabled"),
-                num("gap_trend_lookback_seconds", "Lookback (s)", "Gap now is compared with the gap this long ago", 0.1, 120.0),
-                num("gap_trend_min_move_usd", "Min move (USD)", "0 = block on any move against the side; higher ignores noise", 0.0, 1_000_000.0),
+                num("gap_trend_lookback_seconds", "Lookback (s)", "Gap slope is fitted over this many seconds", 0.1, 120.0),
+                num("gap_trend_min_move_usd", "Min move (USD)", "Adverse moves up to this size (per lookback) are ignored as noise", 0.0, 1_000_000.0),
             ),
         ),
         Group(

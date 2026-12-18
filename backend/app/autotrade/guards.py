@@ -14,6 +14,8 @@ RATIO_LAG_S = 2.0
 RATIO_MIN_PAIRS = 8
 # the ticks of the lookback must cover at least this share of it (a stale or just-started feed has no trend)
 TREND_MIN_COVERAGE = 0.5
+# the trend is projected at most this far ahead: a few seconds of slope say little about a 100 s window
+TREND_MAX_HORIZON_S = 30.0
 
 
 @dataclass(frozen=True)
@@ -21,8 +23,8 @@ class BtcView:
     gap_usd: float | None = None  # Chainlink TWAP60 - price to beat (positive favours UP)
     sigma: float | None = None  # USD per sqrt(second), the direction hint's estimate
     sigma_ratio: float | None = None  # short window sigma / long window sigma
-    # gap now - gap `gap_trend_lookback_seconds` ago, USD (positive = BTC moved up). The price to beat is fixed inside
-    # a market, so this is the plain price change. None = fewer than two ticks in the lookback (no trend known).
+    # gap change over `gap_trend_lookback_seconds`, USD (positive = BTC moving up), from a fitted slope. The price to
+    # beat is fixed inside a market, so this is the plain price trend. None = too few ticks in the lookback.
     gap_trend: float | None = None
 
 
@@ -37,19 +39,27 @@ def btc_view(ticks: list[tuple[int, float]], now_ms: int, price: float | None, p
 
 
 def gap_trend(ticks: list[tuple[int, float]], now_ms: int, price: float | None, lookback_s: float) -> float | None:
-    """Gap now minus the gap `lookback_s` ago, in USD, or None when there is no usable trend.
+    """Gap change over `lookback_s` in USD (least-squares slope x lookback), or None when there is no usable trend.
 
-    The price to beat does not move inside a market, so gap_now - gap_then = price_now - price_then and the
-    price to beat cancels out. The reference is the oldest tick inside the lookback; at least two ticks must be
-    in it and they must span TREND_MIN_COVERAGE of it, otherwise the feed is too thin or stale to judge.
+    The price to beat does not move inside a market, so the gap slope is the price slope and the price to beat
+    cancels out. A fitted slope over all ticks of the lookback is steadier than "newest minus oldest tick", where one
+    jittery tick can flip the sign. At least two ticks are needed and they must span TREND_MIN_COVERAGE of the
+    lookback (first to last tick), otherwise the feed is too thin or stale to judge.
     """
     if price is None:
         return None
     start_ms = now_ms - lookback_s * 1000.0
     rows = sorted((t, p) for t, p in ticks if start_ms <= t <= now_ms and p > 0)
-    if len(rows) < 2 or now_ms - rows[0][0] < lookback_s * 1000.0 * TREND_MIN_COVERAGE - EPS:
+    if len(rows) < 2 or rows[-1][0] - rows[0][0] < lookback_s * 1000.0 * TREND_MIN_COVERAGE - EPS:
         return None
-    return price - rows[0][1]
+    xs = [(t - rows[0][0]) / 1000.0 for t, _ in rows]
+    ys = [p for _, p in rows]
+    mean_x, mean_y = sum(xs) / len(xs), sum(ys) / len(ys)
+    sxx = sum((x - mean_x) ** 2 for x in xs)
+    if sxx <= EPS:
+        return None
+    slope = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys)) / sxx  # USD per second
+    return slope * lookback_s
 
 
 def chop_metrics(grid: list[float], min_move: float) -> tuple[float, float, int]:
@@ -122,14 +132,18 @@ def evaluate_layers(state: MarketState, side: str, now: float, seconds_left: flo
             condition.append("NO_BTC_DATA")
         elif favourable < cfg.min_gap_usd:
             condition.append("GAP_TOO_SMALL")
-    # gap trend guard: never buy UP while the gap is falling, never buy DOWN while it is rising
+    # gap trend guard: block when the gap, kept moving against this side at its recent rate, would fall below the
+    # minimum gap (AT_MIN_GAP_USD, 0 = would cross the price to beat) before the market ends
     if cfg.gap_trend_guard_enabled:
-        if btc.gap_trend is None:
+        if btc.gap_trend is None or favourable is None:
             condition.append("NO_BTC_DATA")
         else:
             against = -btc.gap_trend if side == "UP" else btc.gap_trend  # > 0 = moving against this side
             if against > cfg.gap_trend_min_move_usd + EPS:
-                condition.append("GAP_TREND_AGAINST")
+                horizon = min(max(seconds_left, 0.0), TREND_MAX_HORIZON_S)
+                projected = favourable - against / cfg.gap_trend_lookback_seconds * horizon
+                if projected < cfg.min_gap_usd - EPS:
+                    condition.append("GAP_TREND_AGAINST")
 
     metrics = {"ask": ask, "bid": bid, "spread": spread, "path": round(path, 4), "er": round(er, 4), "swings": swings,
                "z": None if z is None else round(z, 3),

@@ -60,3 +60,5 @@ cd backend && python -m pytest -q ; cd frontend && npm ci && npm run build ; cd 
 - Gradle/Android SDK cannot run in the cloud sandbox (services.gradle.org, maven and google are blocked): the Kotlin is reviewed by hand, CI is the first compile.
 - Main-bot Stop in live mode calls cancel_live_orders() for ALL open live orders, auto ones included (auto orders are FOK/FAK, so normally nothing rests). Documented, not changed.
 - tests/test_api.py was run on 2026-12-15 in a later cloud session and passed; the rest of the backend suite passed too. The GitHub workflows seen on PR #34 build Android and desktop only, so run pytest by hand.
+
+Then (owner request): GAP TREND GUARD reworked. The trend is now a fitted slope over the lookback ticks (not newest minus oldest), and the veto is a projected gap: the adverse rate is projected over min(seconds left, 30 s) and GAP_TREND_AGAINST only fires when that would put the gap below AT_MIN_GAP_USD (0 = below the price to beat). No new settings; AT_GAP_TREND_MIN_MOVE_USD stays as a noise floor. Tests in tests/test_autotrade_engine.py.

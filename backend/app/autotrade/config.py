@@ -44,8 +44,9 @@ class AutoTradeConfig(BaseModel):
     min_gap_usd: float = Field(30.0, ge=0, le=1_000_000)
     min_history_seconds: float = Field(2.0, ge=0, le=120)
 
-    # Gap trend guard: UP is not bought while the gap (TWAP60 - price to beat) is falling, DOWN not while it is rising.
-    # min_move 0 = block on the slightest move against the side; a higher value tolerates that much noise (USD).
+    # Gap trend guard: UP is not bought when the gap (TWAP60 - price to beat), falling at its recent rate, would drop
+    # below min_gap_usd before the market ends (DOWN: rising). Projected at most 30 s ahead. A move against the side
+    # of at most min_move (USD over the lookback) is ignored as noise; 0 = every adverse move is projected.
     gap_trend_guard_enabled: bool = True
     gap_trend_lookback_seconds: float = Field(5, gt=0, le=120)
     gap_trend_min_move_usd: float = Field(0.0, ge=0, le=1_000_000)

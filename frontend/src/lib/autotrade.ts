@@ -96,11 +96,11 @@ export const GROUPS: GroupDef[] = [
   {
     id: "gaptrend",
     title: "Gap trend guard",
-    note: "Blocks UP while the BTC gap is falling and DOWN while it is rising.",
+    note: "Blocks UP if the falling BTC gap would drop below the minimum gap before the end (DOWN: rising).",
     fields: [
       { key: "gap_trend_guard_enabled", label: "Enabled", hint: "", kind: "bool" },
-      { key: "gap_trend_lookback_seconds", label: "Lookback (s)", hint: "Gap now is compared with the gap this long ago", kind: "num", min: 0.1, max: 120, step: 1 },
-      { key: "gap_trend_min_move_usd", label: "Min move (USD)", hint: "0 = block on any move against the side; higher ignores noise", kind: "num", min: 0, max: 1_000_000, step: 0.5 },
+      { key: "gap_trend_lookback_seconds", label: "Lookback (s)", hint: "Gap slope is fitted over this many seconds", kind: "num", min: 0.1, max: 120, step: 1 },
+      { key: "gap_trend_min_move_usd", label: "Min move (USD)", hint: "Adverse moves up to this size (per lookback) are ignored as noise", kind: "num", min: 0, max: 1_000_000, step: 0.5 },
     ],
   },
   {
