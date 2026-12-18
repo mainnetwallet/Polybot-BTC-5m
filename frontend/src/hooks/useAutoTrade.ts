@@ -7,6 +7,33 @@ const STATE_POLL_MS = 1000;
 const DECISIONS_POLL_MS = 2000;
 const TRADES_POLL_MS = 10000;
 
+/**
+ * One request of a kind at a time. A poll that fires while the last one is still running is dropped (a slow
+ * server used to get a pile of identical requests); with `queue` it runs once more right after instead, so a
+ * reload that was asked for after an order change is never lost.
+ */
+function useSingleFlight(task: () => Promise<void>, queue = false): () => Promise<void> {
+  const taskRef = useRef(task);
+  taskRef.current = task;
+  const flight = useRef({ running: false, again: false });
+  return useCallback(async () => {
+    const f = flight.current;
+    if (f.running) {
+      if (queue) f.again = true;
+      return;
+    }
+    f.running = true;
+    try {
+      do {
+        f.again = false;
+        await taskRef.current();
+      } while (f.again);
+    } finally {
+      f.running = false;
+    }
+  }, [queue]);
+}
+
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : "Unexpected error";
 }
@@ -44,30 +71,30 @@ export function useAutoTrade(): AutoTradeData {
   const modeRef = useRef(mode);
   modeRef.current = mode;
 
-  const loadState = useCallback(async () => {
+  const loadState = useSingleFlight(async () => {
     try {
       setState(await api.autotrade.state());
       setError(null);
     } catch (caught) {
       setError(describe(caught));
     }
-  }, []);
+  });
 
-  const loadDecisions = useCallback(async () => {
+  const loadDecisions = useSingleFlight(async () => {
     try {
       setDecisions(await api.autotrade.decisions());
     } catch {
       // the feed is informational; the state request already reports connection problems
     }
-  }, []);
+  });
 
-  const loadTrades = useCallback(async () => {
+  const loadTrades = useSingleFlight(async () => {
     try {
       setTrades(await api.autotrade.trades(modeRef.current));
     } catch {
       // keep the last history on screen
     }
-  }, []);
+  }, true);
 
   const loadSettings = useCallback(async () => {
     try {
@@ -93,9 +120,11 @@ export function useAutoTrade(): AutoTradeData {
     return () => window.clearInterval(id);
   }, [loadDecisions]);
 
-  // history: on every order/position change, on a mode switch, and slowly in between
+  // history: after an order/position/log change (log rows arrive in bursts: one reload once they settle),
+  // on a mode switch, and slowly in between
   useEffect(() => {
-    void loadTrades();
+    const id = window.setTimeout(() => void loadTrades(), 400);
+    return () => window.clearTimeout(id);
   }, [loadTrades, dataVersion, mode]);
   useEffect(() => {
     const id = window.setInterval(() => void loadTrades(), TRADES_POLL_MS);
