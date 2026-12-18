@@ -46,7 +46,7 @@ export function Sidebar({ page, onNavigate }: SidebarProps) {
   const signOutText = `Sign out${username ? ` (${username})` : ""}`;
 
   // every row is the full width of the rail minus the 10px side padding: 44px collapsed, 196px expanded
-  const row = "rail-item group relative flex h-11 w-full items-center rounded-[14px] transition-colors";
+  const row = "rail-item group relative flex h-11 w-full items-center rounded-full transition-colors";
 
   return (
     <aside
@@ -57,7 +57,7 @@ export function Sidebar({ page, onNavigate }: SidebarProps) {
       aria-label="Main navigation"
     >
       <div className="flex h-11 items-center gap-3 overflow-hidden px-[10px]" title="Polybot">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-gradient-to-br from-[#5eead4] to-[#3b9ff2] text-[#04141c]">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--on-primary)]">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M3 17l6-6 4 4 8-8" />
             <path d="M15 7h6v6" />
@@ -100,12 +100,11 @@ export function Sidebar({ page, onNavigate }: SidebarProps) {
                 row,
                 "border",
                 active
-                  ? "border-white/10 bg-white/[0.06] text-slate-100"
+                  ? "border-transparent bg-[var(--primary-container)] text-[var(--primary)]"
                   : "border-transparent text-slate-500 hover:bg-white/[0.04] hover:text-slate-200",
               )}
             >
-              {active ? <span className="absolute -left-[10px] top-2.5 bottom-2.5 w-[3px] rounded-r-full bg-up" aria-hidden="true" /> : null}
-              <span className="flex h-full w-[42px] shrink-0 items-center justify-center">
+                            <span className="flex h-full w-[42px] shrink-0 items-center justify-center">
                 <Icon size={19} />
               </span>
               {expanded ? (

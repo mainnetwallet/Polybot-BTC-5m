@@ -1,41 +1,13 @@
-import type { AutoTradeStats, AutoTradeTrades } from "../../api/types";
+import type { AutoTradeTrades } from "../../api/types";
 import { fmtDateTime, fmtNum, fmtPx, fmtSignedUsd, pnlClass, shortId } from "../../lib/format";
 import { Card } from "../Card";
 import { SideBadge } from "../Badges";
 import { EmptyState } from "../EmptyState";
 
-function StatBlock({ title, stats }: { title: string; stats: AutoTradeStats | undefined }) {
-  return (
-    <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
-      <div className="label">{title}</div>
-      <div className="mt-2 grid grid-cols-3 gap-2 text-[12.5px]">
-        <div>
-          <div className="text-slate-500">Trades</div>
-          <div className="font-mono text-slate-100">{stats ? stats.trades : "—"}</div>
-        </div>
-        <div>
-          <div className="text-slate-500">Win rate</div>
-          <div className="font-mono text-slate-100">
-            {stats && stats.win_rate !== null ? `${fmtNum(stats.win_rate * 100, 0)}%` : "—"}
-          </div>
-        </div>
-        <div>
-          <div className="text-slate-500">PnL</div>
-          <div className={`font-mono ${pnlClass(stats?.pnl)}`}>{stats ? fmtSignedUsd(stats.pnl) : "—"}</div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function TradeHistory({ trades }: { trades: AutoTradeTrades | null }) {
   const rows = trades?.history ?? [];
   return (
-    <Card title="Trade history" right={trades ? `${trades.mode} mode` : null}>
-      <div className="mb-4 grid gap-3 sm:grid-cols-2">
-        <StatBlock title="Today" stats={trades?.today} />
-        <StatBlock title="All time" stats={trades?.all_time} />
-      </div>
+    <Card title="Trades" right={trades ? `${trades.mode} mode · Today and All time are on the Live tab` : null}>
       {trades === null ? (
         <p className="py-6 text-[12.5px] text-slate-600">Loading…</p>
       ) : rows.length === 0 ? (

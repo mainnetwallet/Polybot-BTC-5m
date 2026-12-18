@@ -32,7 +32,7 @@ function AskBand({
 }) {
   const up = side === "UP";
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+    <div className={cx("rounded-2xl border bg-white/[0.02] p-4", up ? "border-up/30" : "border-down/30")}>
       <div className="flex items-center justify-between gap-3">
         <SideBadge side={side} />
         <div className="text-right font-mono text-[13px] text-slate-300">
@@ -53,7 +53,7 @@ function AskBand({
         {ask !== null ? (
           <div
             className={cx(
-              "absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#07131a]",
+              "absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[var(--card)]",
               eligible ? "bg-up" : "bg-slate-300",
             )}
             style={{ left: `${pct(ask)}%` }}
@@ -66,6 +66,35 @@ function AskBand({
           buy {fmtPx(min)} – {fmtPx(max)}
         </span>
         <span>{SCALE_MAX.toFixed(2)}</span>
+      </div>
+    </div>
+  );
+}
+
+/** A ring that fills as the entry window runs down, with the time left in the middle. */
+function CountdownRing({ progress, label, active }: { progress: number; label: string; active: boolean }) {
+  const radius = 44;
+  const circumference = 2 * Math.PI * radius;
+  return (
+    <div className="relative h-[120px] w-[120px] shrink-0">
+      <svg viewBox="0 0 104 104" className="h-full w-full -rotate-90" aria-hidden="true">
+        <circle cx="52" cy="52" r={radius} fill="none" stroke="var(--line)" strokeWidth="8" />
+        <circle
+          cx="52"
+          cy="52"
+          r={radius}
+          fill="none"
+          stroke={active ? "var(--tap)" : "var(--stage-1)"}
+          strokeWidth="8"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={circumference * (1 - progress / 100)}
+          style={{ transition: "stroke-dashoffset 300ms linear" }}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="font-mono text-[26px] font-semibold leading-none text-slate-100">{label}</span>
+        <span className="mt-1 text-[11px] text-muted">left</span>
       </div>
     </div>
   );
@@ -92,38 +121,29 @@ export function LivePanel({ state, sellPrice }: { state: AutoTradeState | null; 
       title="Live market"
       right={<span className="mono text-[12.5px]">{marketId ? shortId(marketId) : "no market"}</span>}
     >
-      <div className="grid gap-5 sm:grid-cols-3">
-        <div>
-          <div className="label">Time left</div>
-          <div className="mt-1.5 font-mono text-[28px] font-semibold leading-none text-slate-100">
-            {fmtClock(secondsLeft)}
+      <div className="flex flex-wrap items-center gap-6">
+        <CountdownRing progress={progress} label={fmtClock(secondsLeft)} active={inWindow} />
+        <div className="grid min-w-0 flex-1 gap-4 sm:grid-cols-3">
+          <div>
+            <div className="label">Entry window</div>
+            <div className={cx("mt-1.5 text-[15px] font-semibold", inWindow ? "text-[var(--tap)]" : "text-slate-300")}>
+              {inWindow ? "Open" : secondsLeft !== null && secondsLeft > windowSeconds ? "Opens later" : "Closed"}
+            </div>
+            <div className="mt-0.5 font-mono text-[12px] text-muted">last {windowSeconds} s</div>
           </div>
-        </div>
-        <div>
-          <div className="label">Next entry min ask</div>
-          <div className="mt-1.5 font-mono text-[28px] font-semibold leading-none text-slate-100">{fmtPx(min)}</div>
-        </div>
-        <div>
-          <div className="label">Cycle in this market</div>
-          <div className="mt-1.5 font-mono text-[28px] font-semibold leading-none text-slate-100">
-            {state ? state.cycle : "—"}
-            <span className="ml-2 text-[13px] font-normal text-muted">
-              {state ? `${state.entries} ${state.entries === 1 ? "entry" : "entries"}` : ""}
-            </span>
+          <div>
+            <div className="label">Next entry min ask</div>
+            <div className="mt-1.5 font-mono text-[22px] font-semibold leading-none text-slate-100">{fmtPx(min)}</div>
           </div>
-        </div>
-      </div>
-
-      <div className="mt-5">
-        <div className="mb-1.5 flex justify-between text-[12px] text-muted">
-          <span>{inWindow ? "Entry window open" : secondsLeft !== null && secondsLeft > windowSeconds ? "Window opens later" : "Window closed"}</span>
-          <span className="mono">last {windowSeconds} s</span>
-        </div>
-        <div className="h-2 overflow-hidden rounded-full bg-white/[0.06]">
-          <div
-            className={cx("h-full rounded-full transition-[width] duration-300", inWindow ? "bg-sky" : "bg-slate-600")}
-            style={{ width: `${progress}%` }}
-          />
+          <div>
+            <div className="label">Cycle in this market</div>
+            <div className="mt-1.5 font-mono text-[22px] font-semibold leading-none text-slate-100">
+              {state ? state.cycle : "—"}
+              <span className="ml-2 text-[13px] font-normal text-muted">
+                {state ? `${state.entries} ${state.entries === 1 ? "entry" : "entries"}` : ""}
+              </span>
+            </div>
+          </div>
         </div>
       </div>
 

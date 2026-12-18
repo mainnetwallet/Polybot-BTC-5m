@@ -75,7 +75,7 @@ function rowsFor(m: AutoTradeSideMetrics, s: AutoTradeSettings | null): Row[] {
 
 function SideColumn({ side, metrics, settings }: { side: Side; metrics: AutoTradeSideMetrics | undefined; settings: AutoTradeSettings | null }) {
   return (
-    <div className="min-w-0">
+    <div className="tile min-w-0 p-4">
       <div className="mb-2 flex items-center justify-between">
         <SideBadge side={side} size="sm" />
         <span className="font-mono text-[12.5px] text-muted">
@@ -83,7 +83,7 @@ function SideColumn({ side, metrics, settings }: { side: Side; metrics: AutoTrad
         </span>
       </div>
       {metrics ? (
-        <ul className="divide-y divide-white/5">
+        <ul className="divide-y divide-[var(--line)]">
           {rowsFor(metrics, settings).map((row) => (
             <li key={row.label} className="flex items-start justify-between gap-3 py-1.5 text-[12.5px]">
               <div className="min-w-0">
@@ -92,7 +92,7 @@ function SideColumn({ side, metrics, settings }: { side: Side; metrics: AutoTrad
               </div>
               <div className="flex shrink-0 flex-col items-end">
                 <span className="font-mono text-slate-200">{row.value}</span>
-                <span className={cx("text-[11px] font-semibold uppercase tracking-wide", row.blocked ? "text-amber" : "text-up")}>
+                <span className={cx("chip mt-0.5 !px-2 !py-0.5 !text-[10.5px] uppercase tracking-wide", row.blocked ? "bg-amber/10 text-amber" : "bg-up/10 text-up")}>
                   {row.blocked ? "Blocked" : "OK"}
                 </span>
               </div>
@@ -106,16 +106,36 @@ function SideColumn({ side, metrics, settings }: { side: Side; metrics: AutoTrad
   );
 }
 
+function vetoedSides(guards: AutoTradeState["guards"], settings: AutoTradeSettings | null): Side[] {
+  const sides: Side[] = [];
+  for (const side of ["UP", "DOWN"] as const) {
+    const metrics = guards?.[side];
+    if (metrics && rowsFor(metrics, settings).some((row) => row.blocked)) sides.push(side);
+  }
+  return sides;
+}
+
 export function GuardPanel({ state, settings }: { state: AutoTradeState | null; settings: AutoTradeSettings | null }) {
   const guards = state?.guards ?? {};
   const hasAny = Boolean(guards.UP || guards.DOWN);
+  const vetoed = hasAny ? vetoedSides(guards, settings) : [];
+  const present = (["UP", "DOWN"] as const).filter((side) => guards[side]);
+  const clear = present.filter((side) => !vetoed.includes(side));
+  const summary =
+    vetoed.length === 0 ? "All guards clear" : clear.length === 0 ? `${vetoed.join(" and ")} vetoed` : `${vetoed.join(", ")} vetoed, ${clear.join(", ")} clear`;
   return (
     <Card title="Guards" right={state?.market_id ? "live values" : null}>
       {hasAny ? (
-        <div className="grid gap-6 md:grid-cols-2">
-          <SideColumn side="UP" metrics={guards.UP} settings={settings} />
-          <SideColumn side="DOWN" metrics={guards.DOWN} settings={settings} />
-        </div>
+        <>
+          <div className={cx("mb-4 rounded-2xl border px-4 py-3", vetoed.length === 0 ? "border-up/30 bg-up/[0.06]" : "border-amber/30 bg-amber/[0.06]")}>
+            <div className={cx("text-[14px] font-semibold", vetoed.length === 0 ? "text-up" : "text-amber")}>{summary}</div>
+            <div className="mt-0.5 text-[12px] text-muted">Any blocked guard vetoes a buy.</div>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <SideColumn side="UP" metrics={guards.UP} settings={settings} />
+            <SideColumn side="DOWN" metrics={guards.DOWN} settings={settings} />
+          </div>
+        </>
       ) : (
         <EmptyState
           title="No guard data yet"

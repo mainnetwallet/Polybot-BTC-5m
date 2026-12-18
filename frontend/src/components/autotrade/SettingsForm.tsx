@@ -15,7 +15,7 @@ function Field({ def, value, error, onChange }: { def: FieldDef; value: string |
     return (
       <label className="flex cursor-pointer items-center justify-between gap-3 py-1.5 text-[13px] text-slate-300">
         <span>{def.label}</span>
-        <input type="checkbox" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} className="h-4 w-4 accent-[#3ddc97]" />
+        <input type="checkbox" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} className="h-4 w-4 accent-[#5ab0ff]" />
       </label>
     );
   }
@@ -85,18 +85,37 @@ export function SettingsForm({ settings, onSave, onReset }: Props) {
       title="Settings"
       right={dirty ? <span className="text-amber">Unsaved changes</span> : "Saved"}
     >
-      <div className="space-y-6">
-        {GROUPS.map((group) => (
-          <fieldset key={group.id} className="min-w-0">
-            <legend className="mb-1 text-[13px] font-semibold text-slate-200">{group.title}</legend>
-            {group.note ? <p className="mb-3 text-[12px] text-slate-500">{group.note}</p> : null}
-            <div className={cx("grid gap-x-4 gap-y-3", "sm:grid-cols-2 xl:grid-cols-3")}>
-              {group.fields.map((def) => (
-                <Field key={def.key} def={def} value={draft[def.key]} error={errors[def.key]} onChange={(v) => set(def.key, v)} />
-              ))}
-            </div>
-          </fieldset>
-        ))}
+      <div className="space-y-4">
+        {GROUPS.map((group) => {
+          // the group's on/off flag is a switch in its header instead of an "Enabled" row inside
+          const flag = group.fields.find((def) => def.kind === "bool");
+          return (
+            <fieldset key={group.id} className="tile min-w-0 p-4">
+              <div className="mb-1 flex items-center justify-between gap-3">
+                <legend className="float-left text-[14px] font-semibold text-slate-100">{group.title}</legend>
+                {flag ? (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(draft[flag.key])}
+                    aria-label={`${group.title} enabled`}
+                    className="switch"
+                    onClick={() => set(flag.key, !draft[flag.key])}
+                  />
+                ) : null}
+              </div>
+              <div className="clear-both" />
+              {group.note ? <p className="mb-3 text-[12px] text-slate-500">{group.note}</p> : null}
+              <div className={cx("grid gap-x-4 gap-y-3", "sm:grid-cols-2 xl:grid-cols-3")}>
+                {group.fields
+                  .filter((def) => def !== flag)
+                  .map((def) => (
+                    <Field key={def.key} def={def} value={draft[def.key]} error={errors[def.key]} onChange={(v) => set(def.key, v)} />
+                  ))}
+              </div>
+            </fieldset>
+          );
+        })}
         <div className="flex flex-wrap items-center justify-end gap-3 border-t border-white/5 pt-4">
           <button type="button" className="btn btn-ghost" onClick={() => void reset()} disabled={busy}>
             Reset to defaults

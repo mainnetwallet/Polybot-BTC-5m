@@ -250,8 +250,8 @@ export function Topbar({ page, onNavigate, onOpenMode, onStartLive, onOpenKill }
               aria-selected={item.id === page}
               onClick={() => onNavigate(item.id)}
               className={cx(
-                "flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium",
-                item.id === page ? "bg-white/10 text-slate-100" : "text-slate-500",
+                "flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-medium",
+                item.id === page ? "bg-[var(--primary-container)] text-[var(--primary)]" : "text-slate-500",
               )}
             >
               <Icon size={13} />

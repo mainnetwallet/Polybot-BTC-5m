@@ -136,6 +136,7 @@ export function AutoTradeHeader({ view, mode, killSwitch, busy, onStart, onStop,
     <section className="panel flex flex-wrap items-center justify-between gap-4 p-5">
       <div className="min-w-0 space-y-2">
         <div className="flex flex-wrap items-center gap-2">
+          <h1 className="mr-1 text-[20px] font-semibold tracking-tight text-slate-100">Auto Trade</h1>
           <AutoTradeStatusChip view={view} />
           <ModeBadge mode={view?.mode ?? mode} />
           {killSwitch ? <span className="chip border-down/35 bg-down/10 text-down">Kill switch</span> : null}
@@ -148,36 +149,38 @@ export function AutoTradeHeader({ view, mode, killSwitch, busy, onStart, onStop,
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-      <button
-        type="button"
-        onClick={() => setResetOpen(true)}
-        disabled={busy || view === null}
-        className="btn px-4 py-3 text-[13px]"
-        title="Start today's loss / profit count again from zero"
-      >
-        Reset daily limit
-      </button>
-      {running ? (
         <button
           type="button"
-          onClick={() => void onStop()}
-          disabled={busy}
-          className="btn btn-stop min-w-[150px] px-6 py-3 text-[14px]"
+          onClick={() => setResetOpen(true)}
+          disabled={busy || view === null}
+          className="btn btn-ghost text-[13px]"
+          title="Start today's loss / profit count again from zero"
         >
-          <IconPause size={15} />
-          Stop Auto Trade
+          Reset daily limit
         </button>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setConfirmOpen(true)}
-          disabled={busy || killSwitch || view === null}
-          className="btn btn-primary min-w-[150px] px-6 py-3 text-[14px]"
-        >
-          <IconPlay size={15} />
-          Start Auto Trade
-        </button>
-      )}
+        {running ? (
+          <button
+            type="button"
+            onClick={() => void onStop()}
+            disabled={busy}
+            className="round-go is-stop"
+            aria-label="Stop Auto Trade"
+            title="Stop Auto Trade"
+          >
+            <IconPause size={18} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmOpen(true)}
+            disabled={busy || killSwitch || view === null}
+            className="round-go"
+            aria-label="Start Auto Trade"
+            title="Start Auto Trade"
+          >
+            <IconPlay size={18} />
+          </button>
+        )}
       </div>
 
       <Modal
