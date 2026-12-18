@@ -252,12 +252,6 @@ class BotPort:
             if notional > balance + 1e-9:
                 self._buy_failed(f"not enough balance: ${balance:.2f} available")
                 return
-            # last look right before the order leaves: the decision used a BTC view up to a second old, and the
-            # balance read above took time. The gap must still favour the side being bought.
-            blocked = self.gap_blocker(market, side, bot.autotrade_settings.get())
-            if blocked:
-                self._buy_failed(f"buy blocked: {blocked}")
-                return
             result = await bot.orders.auto_buy(
                 market, bot.data.books, bot._mode, bot.runtime.get(), side, notional, max_price,
                 min_price=min_ask_for(bot.autotrade.cycles, bot.autotrade_settings.get(), market.remaining_seconds()),
@@ -273,30 +267,6 @@ class BotPort:
         else:
             self.last_error = None
             bot._schedule_broadcast()
-
-    def gap_blocker(self, market, side: str, cfg: AutoTradeConfig) -> str | None:
-        """Why the BTC gap forbids a buy of `side` right now (a fresh read, no cache), or None when it allows it.
-
-        UP needs BTC at least min_gap_usd ABOVE the price to beat, DOWN at least min_gap_usd BELOW it. A gap on the
-        other side, a gap that shrank under the minimum, or no BTC data at all all block. min_gap_usd 0 = rule off.
-        """
-        if cfg.min_gap_usd <= 0:
-            return None
-        try:
-            price, beat, issue = self._bot.btc.gap_inputs(market)
-        except Exception:  # a BTC problem must never stop the trading loop: no data blocks the buy instead
-            logger.exception("auto trade gap re-check failed")
-            return "BTC gap unavailable at buy time"
-        if price is None or beat is None:
-            return f"BTC gap unavailable at buy time ({issue or 'no data'})"
-        favourable = price - beat if side == "UP" else beat - price
-        if favourable < cfg.min_gap_usd:
-            where = "against" if favourable < 0 else "too small for"
-            return (
-                f"BTC gap {price - beat:+.2f} is {where} a {side} buy at buy time "
-                f"(needs {cfg.min_gap_usd:g} on the {'above' if side == 'UP' else 'below'} side)"
-            )
-        return None
 
     def _buy_failed(self, message: str) -> None:
         self.last_error = message

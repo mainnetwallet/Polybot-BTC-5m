@@ -52,7 +52,6 @@ See SPEC.md.
 - Trade history and stats are computed per order (a result sits on the SELL, or on the BUY held to settlement); analytics `autotrade` counts closed positions.
 - The Sell button does not stop Auto Trade: while it runs it may re-enter if the rules match.
 - The calm-wait, guard and decision values are in memory only.
-- 2026-12-18: BTC gap re-check at buy time. Right before the order is sent the host reads the gap again (no cache) and cancels the buy when it is on the wrong side or under AT_MIN_GAP_USD (UP above, DOWN below the price to beat; no data blocks; 0 = off). The retry gap is the normal 1 s.
 ## How to run tests
 cd backend && python -m pytest -q ; cd frontend && npm ci && npm run build ; cd android && ./gradlew testDebugUnitTest
 ## Known issues

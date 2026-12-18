@@ -26,7 +26,7 @@ Prices are USDC/share. Evaluate on every book event and a 0.5 s tick.
 - G4. Jump: adverse ask move >= AT_JUMP_MIN_MOVE within lookback AND >= AT_JUMP_Z x median |0.5 s change| of the previous 30 s. Same cooldown as crash.
 - G5. A veto applies at once. After the last veto, need AT_CALM_SECONDS with ask range <= AT_CALM_RANGE and no veto (WAITING_CALM). History < AT_MIN_HISTORY_SECONDS -> NO_HISTORY.
 - G6. Feature log: one row per second per side while seconds_left <= window + 20: timestamp, market id, seconds_left, side, ask, bid, spread, path, ER, swings, z, sigma ratio, jump/crash/flip flags, reason, would_buy_ignoring_filters; plus winner on settlement. scripts/autotrade_filter_report.py compares filtered vs unfiltered (trades, win rate, PnL, per filter).
-- H. AT_MIN_GAP_USD > 0: require Chainlink TWAP gap; missing data blocks. UP needs the gap that many dollars ABOVE the price to beat, DOWN that many BELOW. Checked in the decision and again with a fresh read right before the order is sent (BotPort.gap_blocker): a gap that turned against the side or shrank under the minimum cancels the buy.
+- H. AT_MIN_GAP_USD > 0: require Chainlink TWAP gap; missing data blocks.
 
 ## Reasons
 AUTOTRADE_STOPPED, KILL_SWITCH, BUY_GUARD_OFF, DAILY_LIMIT, STALE_BOOK, OUTSIDE_WINDOW, SLOT_BUSY, ASK_BELOW_MIN, ASK_ABOVE_MAX, CRASH_GUARD, FLIP_GUARD, CHOP_GUARD, JUMP_GUARD, SPREAD_TOO_WIDE, Z_TOO_LOW, VOL_SPIKE, NO_BTC_DATA, WAITING_CALM, NO_HISTORY, BOTH_SIDES_QUALIFY, GAP_TOO_SMALL, MAX_ENTRIES, OK_BUY. Record only when the reason changes.

@@ -18,8 +18,6 @@ class FakeBot:
         self.autotrade_settings = SimpleNamespace(get=lambda: AutoTradeConfig())
         self.runtime = SimpleNamespace(get=lambda: SimpleNamespace(sell_floor_tolerance_ticks=1))
         self.data = SimpleNamespace(books=None)
-        self.gap = (100_100.0, 100_000.0, "")  # BTC +100 over the price to beat: UP favourable
-        self.btc = SimpleNamespace(gap_inputs=lambda _market: self.gap)
         self.logged = []
         self.logs = SimpleNamespace(log=lambda level, source, message, **kw: self.logged.append((level, message)))
         self.sell_calls = []
@@ -150,20 +148,6 @@ async def test_buy_without_balance_is_refused_and_retried_only_after_the_gap():
     await port.buy("m1", "UP", 2.0, 0.94)
     assert bot.buy_calls == [("UP", 2.0, 0.94)]
     assert port.last_error is None
-
-
-async def test_buy_with_the_gap_against_the_side_is_refused_and_retried_only_after_the_gap():
-    bot = FakeBot()
-    bot.gap = (99_990.0, 100_000.0, "")  # BTC fell under the price to beat: an UP buy must not go out
-    port, _ = _port(bot)
-    await port.buy("m1", "UP", 2.0, 0.94)
-    assert bot.buy_calls == []
-    assert "buy blocked" in port.last_error and "against" in port.last_error
-    assert port._next_buy_at - time.monotonic() == pytest.approx(host.BUY_RETRY_GAP_S, abs=0.1)
-    bot.gap = (99_950.0, 100_000.0, "")  # now DOWN is favourable by 50: the DOWN buy goes out
-    port._next_buy_at = 0.0
-    await port.buy("m1", "DOWN", 2.0, 0.94)
-    assert bot.buy_calls == [("DOWN", 2.0, 0.94)]
 
 
 async def test_holding_is_cached_for_the_ttl_and_re_read_when_dirty_or_forced():
