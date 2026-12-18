@@ -16,18 +16,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -350,8 +345,7 @@ private fun FieldRow(
 
 /**
  * Every Auto Trade setting in groups, with the same validation as the PC (shown inline). Save sends only the
- * fields that changed; Reset asks first and restores the PC's defaults. The header carries Auto Trade's own
- * Start/Stop button on the right, and Reset daily limit sits right under it.
+ * fields that changed; Reset asks first and restores the PC's defaults. Reset daily limit sits right under the header.
  */
 @Composable
 fun SettingsCard(
@@ -359,40 +353,15 @@ fun SettingsCard(
     draft: Map<String, String>,
     onDraftChange: (Map<String, String>) -> Unit,
     busy: Boolean,
-    running: Boolean,
-    onStart: () -> Unit,
-    onStop: () -> Unit,
     onResetDaily: () -> Unit,
     onSave: () -> Unit,
     onReset: () -> Unit,
 ) {
     var open by rememberSaveable { mutableStateOf("entry") }
     var confirmReset by remember { mutableStateOf(false) }
-    val c = Poly.colors
-    val scheme = MaterialTheme.colorScheme
 
     ProCard {
-        ProSectionHeader(
-            "Settings",
-            subtitle = "Saved on the PC; the next evaluation uses them",
-            trailing = {
-                // Auto Trade's own Start/Stop, independent from the engine controls in the top bar.
-                FilledIconButton(
-                    onClick = if (running) onStop else onStart,
-                    enabled = !busy,
-                    modifier = Modifier.size(44.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = if (running) scheme.error else c.up,
-                        contentColor = if (running) scheme.onError else scheme.onPrimary,
-                    ),
-                ) {
-                    Icon(
-                        if (running) Icons.Filled.Stop else Icons.Filled.PlayArrow,
-                        contentDescription = if (running) "Stop Auto Trade" else "Start Auto Trade",
-                    )
-                }
-            },
-        )
+        ProSectionHeader("Settings", subtitle = "Saved on the PC; the next evaluation uses them")
         TextButton(onClick = onResetDaily, enabled = !busy) { Text("Reset daily limit") }
         if (saved == null) {
             Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant)

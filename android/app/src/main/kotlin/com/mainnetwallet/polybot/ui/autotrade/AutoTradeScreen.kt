@@ -7,6 +7,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -93,8 +99,9 @@ private enum class AutoTab(val label: String) {
 
 /**
  * Auto Trade tab, split into sub-tabs: Live (the live market and the open position), Guards, Log (the decision
- * feed), History and Setup (the settings, plus the Auto Trade Start/Stop and Reset daily limit, independent from the
- * engine controls in the top bar). The page re-reads the PC every second while it is on screen.
+ * feed), History and Setup (the settings and Reset daily limit). Auto Trade's own Start/Stop button sits in the tab
+ * row just left of Setup, independent from the engine controls in the top bar. The page re-reads the PC every second
+ * while it is on screen.
  */
 @Composable
 fun AutoTradeScreen(modifier: Modifier = Modifier) {
@@ -163,7 +170,18 @@ fun AutoTradeScreen(modifier: Modifier = Modifier) {
                 AutoSubTabs(
                     selected = tab.ordinal,
                     positionOpen = state.position != null,
+                    running = state.running,
+                    busy = busy,
                     onSelect = { tab = AutoTab.entries[it] },
+                    // Its own Start/Stop, independent from the engine controls in the top bar.
+                    onToggleRun = {
+                        host.tap()
+                        if (state.running) {
+                            perform { vm.stop() }
+                        } else {
+                            dialog = if (state.mode == Modes.LIVE) AutoDialog.StartLive else AutoDialog.StartPaper
+                        }
+                    },
                     modifier = Modifier.padding(start = Space.md, top = Space.sm, end = Space.md),
                 )
                 val listModifier = Modifier
@@ -202,16 +220,6 @@ fun AutoTradeScreen(modifier: Modifier = Modifier) {
                                     draft = draft,
                                     onDraftChange = { draft = it },
                                     busy = busy,
-                                    running = state.running,
-                                    onStart = {
-                                        host.tap()
-                                        dialog = if (state.mode == Modes.LIVE) AutoDialog.StartLive
-                                        else AutoDialog.StartPaper
-                                    },
-                                    onStop = {
-                                        host.tap()
-                                        perform { vm.stop() }
-                                    },
                                     onResetDaily = {
                                         host.tap()
                                         dialog = AutoDialog.ResetDaily
@@ -267,44 +275,93 @@ fun AutoTradeScreen(modifier: Modifier = Modifier) {
     }
 }
 
-/** Pill-shaped sub-tab chips in one scrollable row; a green dot on Live while a position is open. */
+/**
+ * Pill-shaped sub-tab chips with Auto Trade's Start/Stop button just left of Setup, so it shows on every tab. Live to
+ * History scroll in the space that is left; the button and Setup stay pinned on the right. A green dot on Live while
+ * a position is open.
+ */
 @Composable
 private fun AutoSubTabs(
     selected: Int,
     positionOpen: Boolean,
+    running: Boolean,
+    busy: Boolean,
     onSelect: (Int) -> Unit,
+    onToggleRun: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val c = Poly.colors
     val scheme = MaterialTheme.colorScheme
+    val setup = AutoTab.Setup.ordinal
     Row(
-        modifier.horizontalScroll(rememberScrollState()),
+        modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        AutoTab.entries.forEachIndexed { index, item ->
-            val on = index == selected
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(if (on) scheme.primaryContainer else Color.Transparent)
-                    .selectable(selected = on, onClick = { onSelect(index) }, role = Role.Tab)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    item.label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (on) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-                if (item == AutoTab.Live && positionOpen) Dot(Poly.colors.up)
+        Row(
+            Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            AutoTab.entries.forEachIndexed { index, item ->
+                if (index != setup) {
+                    SubTabChip(
+                        label = item.label,
+                        on = index == selected,
+                        dot = item == AutoTab.Live && positionOpen,
+                        onClick = { onSelect(index) },
+                    )
+                }
             }
         }
+        FilledIconButton(
+            onClick = onToggleRun,
+            enabled = !busy,
+            modifier = Modifier.size(40.dp),
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = if (running) scheme.error else c.up,
+                contentColor = if (running) scheme.onError else scheme.onPrimary,
+            ),
+        ) {
+            Icon(
+                if (running) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                contentDescription = if (running) "Stop Auto Trade" else "Start Auto Trade",
+            )
+        }
+        SubTabChip(
+            label = AutoTab.Setup.label,
+            on = setup == selected,
+            dot = false,
+            onClick = { onSelect(setup) },
+        )
     }
 }
 
-/** Compact status strip: name, status and mode. Start/Stop and Reset daily limit live in the Setup tab. */
+@Composable
+private fun SubTabChip(label: String, on: Boolean, dot: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (on) scheme.primaryContainer else Color.Transparent)
+            .selectable(selected = on, onClick = onClick, role = Role.Tab)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (on) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+        if (dot) Dot(Poly.colors.up)
+    }
+}
+
+/** Compact status strip: name, status and mode. Start/Stop is in the tab row, Reset daily limit in Setup. */
 @Composable
 private fun HeaderCard(
     state: AutoTradeState,
