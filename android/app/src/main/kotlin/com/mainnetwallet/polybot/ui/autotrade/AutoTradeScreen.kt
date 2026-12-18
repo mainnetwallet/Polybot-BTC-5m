@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import com.mainnetwallet.polybot.data.model.AutoTradeQuote
 import com.mainnetwallet.polybot.data.model.AutoTradeStats
@@ -65,7 +66,6 @@ import com.mainnetwallet.polybot.data.model.Modes
 import com.mainnetwallet.polybot.domain.AutoTradeSpec
 import com.mainnetwallet.polybot.domain.autoTradeHasPosition
 import com.mainnetwallet.polybot.domain.autoTradeReasonText
-import com.mainnetwallet.polybot.domain.autoTradeStatusView
 import com.mainnetwallet.polybot.domain.autoTradeWindowProgress
 import com.mainnetwallet.polybot.ui.Fmt
 import com.mainnetwallet.polybot.ui.LocalUi
@@ -195,10 +195,7 @@ fun AutoTradeScreen(modifier: Modifier = Modifier) {
                     ) {
                         when (tab) {
                             AutoTab.Live -> {
-                                item(key = "header") {
-                                    HeaderCard(state = state, error = page.error)
-                                }
-                                item(key = "live") { LivePanel(state) }
+                                item(key = "live") { LivePanel(state, page.error) }
                                 page.trades?.let { trades -> item(key = "stats") { StatsRow(trades) } }
                                 item(key = "quotes") { QuoteRow(state) }
                                 item(key = "band") { BandCard(state) }
@@ -361,41 +358,6 @@ private fun SubTabChip(label: String, on: Boolean, dot: Boolean, onClick: () -> 
     }
 }
 
-/** Compact status strip: name, status and mode. Start/Stop is in the tab row, Reset daily limit in Setup. */
-@Composable
-private fun HeaderCard(
-    state: AutoTradeState,
-    error: String?,
-) {
-    val c = Poly.colors
-    val scheme = MaterialTheme.colorScheme
-    val view = autoTradeStatusView(state.status, state.reason)
-    ProCard(accent = if (state.running) c.up else null, contentPadding = Space.md, spacing = Space.xs) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.sm),
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                Text("Auto Trade", style = MaterialTheme.typography.titleMedium)
-                ToneChip(view.label, view.tone)
-            }
-            if (state.mode == Modes.LIVE) Pill("LIVE", c.live, c.liveContainer)
-            else Pill("PAPER", scheme.onSurfaceVariant, scheme.surfaceVariant)
-        }
-        val problem = state.lastError ?: error
-        if (problem != null) {
-            Text(problem, style = MaterialTheme.typography.bodySmall, color = scheme.error)
-        }
-        if (autoTradeHasPosition(state.status) && !state.running) {
-            Text(
-                "Stopped: no new buys. The open position is still sold at the target or held to settlement.",
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
 /** A ring that fills as the entry window runs down, with the time left in the middle. */
 @Composable
 private fun CountdownRing(
@@ -436,12 +398,16 @@ private fun CountdownRing(
     }
 }
 
+/**
+ * The live countdown box. It also carries the small PAPER / LIVE pill next to the market id, a green edge while Auto
+ * Trade runs, and any error or "stopped with an open position" note.
+ */
 @Composable
-private fun LivePanel(state: AutoTradeState) {
+private fun LivePanel(state: AutoTradeState, error: String?) {
     val c = Poly.colors
     val scheme = MaterialTheme.colorScheme
     val progress = autoTradeWindowProgress(state.secondsLeft, state.windowSeconds)
-    ProCard {
+    ProCard(accent = if (state.running) c.up else null, spacing = Space.sm) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.lg),
@@ -455,7 +421,20 @@ private fun LivePanel(state: AutoTradeState) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 if (state.inWindow) ToneChip("Entry window open", Tone.Info)
                 else ToneChip("Waiting for window", Tone.Neutral)
-                Text(state.marketId?.let { Fmt.shortId(it) } ?: "No market yet", style = Mono.body)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm),
+                ) {
+                    if (state.mode == Modes.LIVE) Pill("LIVE", c.live, c.liveContainer)
+                    else Pill("PAPER", scheme.onSurfaceVariant, scheme.surfaceVariant)
+                    Text(
+                        state.marketId?.let { Fmt.shortId(it) } ?: "No market yet",
+                        style = Mono.body,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
                 Text(
                     if (state.inWindow) "Last ${state.windowSeconds} s of the market"
                     else "Opens at ${state.windowSeconds} s left",
@@ -470,6 +449,17 @@ private fun LivePanel(state: AutoTradeState) {
                     )
                 }
             }
+        }
+        val problem = state.lastError ?: error
+        if (problem != null) {
+            Text(problem, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+        }
+        if (autoTradeHasPosition(state.status) && !state.running) {
+            Text(
+                "Stopped: no new buys. The open position is still sold at the target or held to settlement.",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
         }
     }
 }
