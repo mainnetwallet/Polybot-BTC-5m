@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 COLUMNS = (
     "timestamp", "market_id", "seconds_left", "side", "ask", "bid", "spread", "path", "er", "swings", "z",
-    "sigma_ratio", "jump", "crash", "flip", "vetoes", "reason", "would_buy_ignoring_filters", "winner",
+    "gap_trend", "sigma_ratio", "jump", "crash", "flip", "vetoes", "reason", "would_buy_ignoring_filters", "winner",
 )
 EXTRA_SECONDS = 20  # start logging this long before the buy window opens
 
@@ -58,7 +58,7 @@ class FeatureLog:
                 )
                 rows.append({
                     "timestamp": _stamp(now), "market_id": market_id, "seconds_left": round(seconds_left, 1),
-                    "side": side, **{k: m.get(k) for k in ("ask", "bid", "spread", "path", "er", "swings", "z", "sigma_ratio")},
+                    "side": side, **{k: m.get(k) for k in ("ask", "bid", "spread", "path", "er", "swings", "z", "gap_trend", "sigma_ratio")},
                     "jump": int(now < m["jump_until"]), "crash": int(now < m["crash_until"]),
                     "flip": int(now < m["flip_until"]), "vetoes": "|".join(m.get("vetoes", ())),
                     "reason": m.get("reason", ""), "would_buy_ignoring_filters": int(would_buy),
@@ -85,6 +85,13 @@ class FeatureLog:
     def _append(path: Path, rows: list[dict]) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         new = not path.exists() or path.stat().st_size == 0
+        if not new:
+            with path.open(newline="", encoding="utf-8") as handle:
+                header = next(csv.reader(handle), [])
+            if tuple(header) != COLUMNS:  # an older file has other columns: keep it and start a new one
+                stamp = int(path.stat().st_mtime)
+                path.rename(path.with_name(f"{path.stem}.{stamp}{path.suffix}"))
+                new = True
         with path.open("a", newline="", encoding="utf-8") as handle:
             writer = csv.DictWriter(handle, fieldnames=COLUMNS, restval="")
             if new:

@@ -26,7 +26,7 @@ from app.config.settings import Settings  # noqa: E402
 from app.strategy.hint import taker_fee_per_share  # noqa: E402
 
 FILTERS = ("CRASH_GUARD", "FLIP_GUARD", "CHOP_GUARD", "JUMP_GUARD", "SPREAD_TOO_WIDE", "Z_TOO_LOW", "VOL_SPIKE",
-           "NO_BTC_DATA", "GAP_TOO_SMALL")
+           "NO_BTC_DATA", "GAP_TOO_SMALL", "GAP_TREND_AGAINST")
 
 
 def load(path: Path) -> tuple[dict[str, list[dict]], dict[str, str]]:

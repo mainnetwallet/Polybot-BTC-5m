@@ -6,6 +6,7 @@ from app.autotrade.service import AutoTradeService, Gates, Holding
 CFG = AutoTradeConfig(
     min_z=0, vol_spike_ratio=0, min_gap_usd=0, min_history_seconds=0, calm_seconds=0,
     crash_guard_enabled=False, jump_guard_enabled=False, flip_guard_enabled=False, chop_guard_enabled=False,
+    gap_trend_guard_enabled=False,
 )
 
 

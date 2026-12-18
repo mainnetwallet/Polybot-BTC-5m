@@ -31,6 +31,7 @@ val AutoTradeReasonText: Map<String, String> = mapOf(
     "NO_HISTORY" to "Collecting price history",
     "BOTH_SIDES_QUALIFY" to "Both sides qualify, book looks unstable",
     "GAP_TOO_SMALL" to "BTC gap is below the minimum",
+    "GAP_TREND_AGAINST" to "BTC gap is moving against this side",
     "MAX_ENTRIES" to "Max entries for this market reached",
     "OK_BUY" to "All rules match, buying",
     "TAKE_PROFIT" to "Sell price reached",
@@ -101,6 +102,14 @@ object AutoTradeSpec {
                 int("max_entries_per_market", "Max entries per market", "0 = unlimited sequential buys", 0.0, 1000.0),
                 num("min_gap_usd", "Min BTC gap (USD)", "0 = off. BTC must be this far beyond the price to beat", 0.0, 1_000_000.0),
                 num("min_history_seconds", "Min history (seconds)", "No buy until this much price history is collected", 0.0, 120.0),
+            ),
+        ),
+        Group(
+            "gaptrend", "Gap trend guard", "Blocks UP while the BTC gap is falling and DOWN while it is rising.",
+            listOf(
+                flag("gap_trend_guard_enabled"),
+                num("gap_trend_lookback_seconds", "Lookback (s)", "Gap now is compared with the gap this long ago", 0.1, 120.0),
+                num("gap_trend_min_move_usd", "Min move (USD)", "0 = block on any move against the side; higher ignores noise", 0.0, 1_000_000.0),
             ),
         ),
         Group(
@@ -186,6 +195,9 @@ object AutoTradeSpec {
         "daily_profit_target" to JsonPrimitive(0.0),
         "min_gap_usd" to JsonPrimitive(30.0),
         "min_history_seconds" to JsonPrimitive(2.0),
+        "gap_trend_guard_enabled" to JsonPrimitive(true),
+        "gap_trend_lookback_seconds" to JsonPrimitive(5.0),
+        "gap_trend_min_move_usd" to JsonPrimitive(0.0),
         "crash_guard_enabled" to JsonPrimitive(true),
         "crash_lookback_seconds" to JsonPrimitive(5.0),
         "crash_drop" to JsonPrimitive(0.1),

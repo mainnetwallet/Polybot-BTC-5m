@@ -54,6 +54,12 @@ function rowsFor(m: AutoTradeSideMetrics, s: AutoTradeSettings | null): Row[] {
       note: s && s.min_z > 0 ? `min ${s.min_z}` : "off",
     },
     {
+      label: "Gap trend",
+      value: m.gap_trend === null || m.gap_trend === undefined ? "no data" : `${m.gap_trend > 0 ? "+" : ""}${fmtNum(m.gap_trend, 2)} USD`,
+      blocked: vetoed("GAP_TREND_AGAINST") || (Boolean(s?.gap_trend_guard_enabled) && vetoed("NO_BTC_DATA")),
+      note: s && s.gap_trend_guard_enabled ? `${s.gap_trend_lookback_seconds}s, min move ${s.gap_trend_min_move_usd}` : "off",
+    },
+    {
       label: "BTC vol ratio",
       value: m.sigma_ratio === null ? "—" : fmtNum(m.sigma_ratio, 2),
       blocked: vetoed("VOL_SPIKE"),

@@ -25,14 +25,15 @@ Prices are USDC/share. Evaluate on every book event and a 0.5 s tick.
 - G3. z from the existing model in strategy/hint.py (no second model): z = favourable gap / (sigma * sqrt(seconds_left)) >= AT_MIN_Z. sigma_short / sigma_long >= AT_VOL_SPIKE_RATIO -> VOL_SPIKE. Missing BTC data -> NO_BTC_DATA. Log z and ratio.
 - G4. Jump: adverse ask move >= AT_JUMP_MIN_MOVE within lookback AND >= AT_JUMP_Z x median |0.5 s change| of the previous 30 s. Same cooldown as crash.
 - G5. A veto applies at once. After the last veto, need AT_CALM_SECONDS with ask range <= AT_CALM_RANGE and no veto (WAITING_CALM). History < AT_MIN_HISTORY_SECONDS -> NO_HISTORY.
-- G6. Feature log: one row per second per side while seconds_left <= window + 20: timestamp, market id, seconds_left, side, ask, bid, spread, path, ER, swings, z, sigma ratio, jump/crash/flip flags, reason, would_buy_ignoring_filters; plus winner on settlement. scripts/autotrade_filter_report.py compares filtered vs unfiltered (trades, win rate, PnL, per filter).
+- G6. Feature log: one row per second per side while seconds_left <= window + 20: timestamp, market id, seconds_left, side, ask, bid, spread, path, ER, swings, z, gap trend, sigma ratio, jump/crash/flip flags, reason, would_buy_ignoring_filters; plus winner on settlement. scripts/autotrade_filter_report.py compares filtered vs unfiltered (trades, win rate, PnL, per filter).
 - H. AT_MIN_GAP_USD > 0: require Chainlink TWAP gap; missing data blocks.
+- H2. GAP TREND GUARD (AT_GAP_TREND_GUARD_ENABLED, default on). gap = Chainlink TWAP60 - price to beat. The price to beat is fixed inside a market, so gap_trend = gap now - gap AT_GAP_TREND_LOOKBACK_SECONDS ago (default 5 s) = the plain BTC price change, taken from the one-per-second TWAP60 ticks (oldest tick inside the lookback is the reference). UP is blocked while gap_trend < -AT_GAP_TREND_MIN_MOVE_USD (gap falling), DOWN while gap_trend > +AT_GAP_TREND_MIN_MOVE_USD (gap rising) -> GAP_TREND_AGAINST. Min move 0 (default) blocks on the slightest move against the side; a flat trend (0) never blocks. This is a trend check only, not a gap position check: the sign of the gap itself is AT_MIN_GAP_USD's job, and both rules apply. Fewer than two ticks in the lookback, or ticks covering less than half of it (thin or stale feed) -> NO_BTC_DATA. It is a condition veto (only while the ask is in the buy band, then the calm wait applies). gap_trend is in the decision metrics and the feature log.
 
 ## Reasons
-AUTOTRADE_STOPPED, KILL_SWITCH, BUY_GUARD_OFF, DAILY_LIMIT, STALE_BOOK, OUTSIDE_WINDOW, SLOT_BUSY, ASK_BELOW_MIN, ASK_ABOVE_MAX, CRASH_GUARD, FLIP_GUARD, CHOP_GUARD, JUMP_GUARD, SPREAD_TOO_WIDE, Z_TOO_LOW, VOL_SPIKE, NO_BTC_DATA, WAITING_CALM, NO_HISTORY, BOTH_SIDES_QUALIFY, GAP_TOO_SMALL, MAX_ENTRIES, OK_BUY. Record only when the reason changes.
+AUTOTRADE_STOPPED, KILL_SWITCH, BUY_GUARD_OFF, DAILY_LIMIT, STALE_BOOK, OUTSIDE_WINDOW, SLOT_BUSY, ASK_BELOW_MIN, ASK_ABOVE_MAX, CRASH_GUARD, FLIP_GUARD, CHOP_GUARD, JUMP_GUARD, SPREAD_TOO_WIDE, Z_TOO_LOW, VOL_SPIKE, NO_BTC_DATA, WAITING_CALM, NO_HISTORY, BOTH_SIDES_QUALIFY, GAP_TOO_SMALL, GAP_TREND_AGAINST, MAX_ENTRIES, OK_BUY. Record only when the reason changes.
 
 ## Settings (runtime-editable + .env.example; validated server and client)
-AT_WINDOW_SECONDS=100, AT_MIN_SECONDS_LEFT=0, AT_ENTRY_MIN_ASK=0.90, AT_REENTRY_MIN_ASK=0.87, AT_MAX_ASK=0.94, AT_SELL_PRICE=0.98, AT_TRADE_AMOUNT_USDC=2, AT_STOP_LOSS_PCT=15, AT_MAX_ENTRIES_PER_MARKET=0, AT_MAX_DAILY_LOSS=1, AT_MIN_GAP_USD=30, AT_MIN_HISTORY_SECONDS=2,
+AT_WINDOW_SECONDS=100, AT_MIN_SECONDS_LEFT=0, AT_ENTRY_MIN_ASK=0.90, AT_REENTRY_MIN_ASK=0.87, AT_MAX_ASK=0.94, AT_SELL_PRICE=0.98, AT_TRADE_AMOUNT_USDC=2, AT_STOP_LOSS_PCT=15, AT_MAX_ENTRIES_PER_MARKET=0, AT_MAX_DAILY_LOSS=1, AT_MIN_GAP_USD=30, AT_MIN_HISTORY_SECONDS=2, AT_GAP_TREND_GUARD_ENABLED=true, AT_GAP_TREND_LOOKBACK_SECONDS=5, AT_GAP_TREND_MIN_MOVE_USD=0,
 AT_CRASH_GUARD_ENABLED=true, AT_CRASH_LOOKBACK_SECONDS=5, AT_CRASH_DROP=0.10, AT_CRASH_COOLDOWN_SECONDS=10,
 AT_FLIP_GUARD_ENABLED=true, AT_FLIP_LOOKBACK_SECONDS=30, AT_FLIP_OTHER_SIDE_MIN=0.80, AT_FLIP_COOLDOWN_SECONDS=15,
 AT_CHOP_GUARD_ENABLED=true, AT_CHOP_WINDOW_SECONDS=10, AT_CHOP_MIN_MOVE=0.02, AT_CHOP_MAX_SWINGS=3, AT_CHOP_MIN_PATH=0.08, AT_CHOP_MAX_ER=0.25, AT_CALM_SECONDS=3, AT_CALM_RANGE=0.02,
@@ -56,7 +57,7 @@ M0 recon+docs, M1 config, M2 pure engine+tests, M3 bot integration, M3b feature 
 - Stop keeps managing an open position (owner can change).
 - Re-entry min is 0.87 for all re-entries (owner confirmed).
 - Flip block lasts max(flip lookback, flip cooldown) after the other side's last ask >= 0.80 (the conservative reading; default 30 s).
-- Calm-wait (G5): crash/flip/chop/jump/vol-spike vetoes are always remembered; spread/z/gap/no-data vetoes only while the ask is in the buy band, so a low price earlier does not delay a normal entry.
+- Calm-wait (G5): crash/flip/chop/jump/vol-spike vetoes are always remembered; spread/z/gap/gap-trend/no-data vetoes only while the ask is in the buy band, so a low price earlier does not delay a normal entry.
 - "Both sides qualify" means both asks are in the band.
 - Vol ratio uses strategy/hint.sigma_per_sqrt_s with a 2 s lag and 8 pairs (new optional min_pairs argument, default unchanged); z uses the hint's default sigma.
 - AT_FEATURE_LOG_FILE is .env only (never writable from the API).

@@ -23,7 +23,7 @@ class AutoTradeLogicTest {
             "AUTOTRADE_STOPPED", "KILL_SWITCH", "BUY_GUARD_OFF", "DAILY_LIMIT", "STALE_BOOK", "OUTSIDE_WINDOW",
             "SLOT_BUSY", "ASK_BELOW_MIN", "ASK_ABOVE_MAX", "CRASH_GUARD", "FLIP_GUARD", "CHOP_GUARD", "JUMP_GUARD",
             "SPREAD_TOO_WIDE", "Z_TOO_LOW", "VOL_SPIKE", "NO_BTC_DATA", "WAITING_CALM", "NO_HISTORY",
-            "BOTH_SIDES_QUALIFY", "GAP_TOO_SMALL", "MAX_ENTRIES", "OK_BUY",
+            "BOTH_SIDES_QUALIFY", "GAP_TOO_SMALL", "GAP_TREND_AGAINST", "MAX_ENTRIES", "OK_BUY",
         )
         reasons.forEach { assertTrue(it, AutoTradeReasonText.containsKey(it)) }
     }

@@ -12,6 +12,8 @@ from app.strategy.hint import sigma_per_sqrt_s
 # short lag so a 20 s window has enough pairs; only used for the short / long RATIO
 RATIO_LAG_S = 2.0
 RATIO_MIN_PAIRS = 8
+# the ticks of the lookback must cover at least this share of it (a stale or just-started feed has no trend)
+TREND_MIN_COVERAGE = 0.5
 
 
 @dataclass(frozen=True)
@@ -19,6 +21,9 @@ class BtcView:
     gap_usd: float | None = None  # Chainlink TWAP60 - price to beat (positive favours UP)
     sigma: float | None = None  # USD per sqrt(second), the direction hint's estimate
     sigma_ratio: float | None = None  # short window sigma / long window sigma
+    # gap now - gap `gap_trend_lookback_seconds` ago, USD (positive = BTC moved up). The price to beat is fixed inside
+    # a market, so this is the plain price change. None = fewer than two ticks in the lookback (no trend known).
+    gap_trend: float | None = None
 
 
 def btc_view(ticks: list[tuple[int, float]], now_ms: int, price: float | None, price_to_beat: float | None,
@@ -27,7 +32,24 @@ def btc_view(ticks: list[tuple[int, float]], now_ms: int, price: float | None, p
     short = sigma_per_sqrt_s(ticks, now_ms, RATIO_LAG_S, cfg.vol_short_seconds, RATIO_MIN_PAIRS)
     long = sigma_per_sqrt_s(ticks, now_ms, RATIO_LAG_S, cfg.vol_long_seconds, RATIO_MIN_PAIRS)
     gap = None if price is None or price_to_beat is None else price - price_to_beat
-    return BtcView(gap, sigma_per_sqrt_s(ticks, now_ms), short / long if short and long else None)
+    trend = gap_trend(ticks, now_ms, price, cfg.gap_trend_lookback_seconds) if gap is not None else None
+    return BtcView(gap, sigma_per_sqrt_s(ticks, now_ms), short / long if short and long else None, trend)
+
+
+def gap_trend(ticks: list[tuple[int, float]], now_ms: int, price: float | None, lookback_s: float) -> float | None:
+    """Gap now minus the gap `lookback_s` ago, in USD, or None when there is no usable trend.
+
+    The price to beat does not move inside a market, so gap_now - gap_then = price_now - price_then and the
+    price to beat cancels out. The reference is the oldest tick inside the lookback; at least two ticks must be
+    in it and they must span TREND_MIN_COVERAGE of it, otherwise the feed is too thin or stale to judge.
+    """
+    if price is None:
+        return None
+    start_ms = now_ms - lookback_s * 1000.0
+    rows = sorted((t, p) for t, p in ticks if start_ms <= t <= now_ms and p > 0)
+    if len(rows) < 2 or now_ms - rows[0][0] < lookback_s * 1000.0 * TREND_MIN_COVERAGE - EPS:
+        return None
+    return price - rows[0][1]
 
 
 def chop_metrics(grid: list[float], min_move: float) -> tuple[float, float, int]:
@@ -100,8 +122,17 @@ def evaluate_layers(state: MarketState, side: str, now: float, seconds_left: flo
             condition.append("NO_BTC_DATA")
         elif favourable < cfg.min_gap_usd:
             condition.append("GAP_TOO_SMALL")
+    # gap trend guard: never buy UP while the gap is falling, never buy DOWN while it is rising
+    if cfg.gap_trend_guard_enabled:
+        if btc.gap_trend is None:
+            condition.append("NO_BTC_DATA")
+        else:
+            against = -btc.gap_trend if side == "UP" else btc.gap_trend  # > 0 = moving against this side
+            if against > cfg.gap_trend_min_move_usd + EPS:
+                condition.append("GAP_TREND_AGAINST")
 
     metrics = {"ask": ask, "bid": bid, "spread": spread, "path": round(path, 4), "er": round(er, 4), "swings": swings,
-               "z": None if z is None else round(z, 3), "sigma_ratio": btc.sigma_ratio,
+               "z": None if z is None else round(z, 3),
+               "gap_trend": None if btc.gap_trend is None else round(btc.gap_trend, 4), "sigma_ratio": btc.sigma_ratio,
                "crash_until": me.crash_until, "jump_until": me.jump_until, "flip_until": flip_until}
     return behaviour, condition, metrics

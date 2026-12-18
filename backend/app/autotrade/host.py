@@ -232,7 +232,7 @@ class BotPort:
         view = BtcView()
         try:
             price, beat, _issue = bot.btc.gap_inputs(market)
-            horizon_ms = int((cfg.vol_long_seconds + 30) * 1000)
+            horizon_ms = int((max(cfg.vol_long_seconds + 30, cfg.gap_trend_lookback_seconds + 5)) * 1000)
             ticks = bot.btc.recent_ticks(now_ms - horizon_ms)
             view = btc_view(ticks, now_ms, price, beat, cfg)
         except Exception:  # a BTC problem must never stop the trading loop: no data blocks the buy instead

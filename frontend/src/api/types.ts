@@ -476,6 +476,7 @@ export interface AutoTradeSideMetrics {
   er: number;
   swings: number;
   z: number | null;
+  gap_trend: number | null;
   sigma_ratio: number | null;
   crash_blocked_s: number;
   jump_blocked_s: number;
@@ -541,6 +542,9 @@ export interface AutoTradeSettings {
   daily_profit_target: number;
   min_gap_usd: number;
   min_history_seconds: number;
+  gap_trend_guard_enabled: boolean;
+  gap_trend_lookback_seconds: number;
+  gap_trend_min_move_usd: number;
   crash_guard_enabled: boolean;
   crash_lookback_seconds: number;
   crash_drop: number;

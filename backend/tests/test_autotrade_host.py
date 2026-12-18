@@ -25,6 +25,7 @@ from .helpers import books_for, make_market
 FLAT = dict(
     min_z=0, vol_spike_ratio=0, min_history_seconds=0, calm_seconds=0, max_spread=0, feature_log_file="",
     crash_guard_enabled=False, jump_guard_enabled=False, flip_guard_enabled=False, chop_guard_enabled=False,
+    gap_trend_guard_enabled=False,
 )
 
 

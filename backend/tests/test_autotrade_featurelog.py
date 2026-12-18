@@ -79,3 +79,14 @@ def test_report_compares_filtered_and_unfiltered(tmp_path, capsys):
     assert out["blocked"]["CHOP_GUARD"] == [1, 0]
     assert module.main([str(path)]) == 0
     assert "all filters (as run)" in capsys.readouterr().out
+
+
+def test_log_file_with_an_older_header_is_kept_and_a_new_one_started(tmp_path):
+    path = tmp_path / "f.csv"
+    path.write_text("timestamp,market_id,reason\nold,m0,OK_BUY\n", encoding="utf-8")
+    cfg = AutoTradeConfig(feature_log_file=str(path))
+    FeatureLog(lambda: cfg).record("m1", 1000.1, 60, _decision(cfg, 1000.0, 0.91, 0.90))
+    rows = list(csv.DictReader(path.open(newline="", encoding="utf-8")))
+    assert rows and "gap_trend" in rows[0] and all(r["market_id"] == "m1" for r in rows)
+    old = [p for p in tmp_path.iterdir() if p != path]
+    assert len(old) == 1 and "old,m0" in old[0].read_text(encoding="utf-8")

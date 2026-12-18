@@ -5,7 +5,7 @@ from app.autotrade.engine import Snapshot, decide, exit_reason
 from app.autotrade.guards import BtcView, btc_view, chop_metrics
 from app.autotrade.state import MarketState
 
-GOOD = BtcView(gap_usd=80, sigma=2, sigma_ratio=1.0)
+GOOD = BtcView(gap_usd=80, sigma=2, sigma_ratio=1.0, gap_trend=0.0)
 
 
 def run(asks, cfg=None, spread=0.01, down=None, **kw):
@@ -118,12 +118,13 @@ def test_spread():
 
 
 @pytest.mark.parametrize("btc,reason", [
-    (BtcView(20, 10, 1.0), "Z_TOO_LOW"), (BtcView(80, 2, 1.0), "OK_BUY"),
-    (BtcView(80, 2, 2.5), "VOL_SPIKE"), (BtcView(), "NO_BTC_DATA"),
+    (BtcView(20, 10, 1.0, 0.0), "Z_TOO_LOW"), (BtcView(80, 2, 1.0, 0.0), "OK_BUY"),
+    (BtcView(80, 2, 2.5, 0.0), "VOL_SPIKE"), (BtcView(), "NO_BTC_DATA"),
 ])
 def test_btc_layers(btc, reason):
     assert run(flat(0.92), btc=btc).reason == reason
-    assert run(flat(0.92), AutoTradeConfig(min_z=0, vol_spike_ratio=0, min_gap_usd=0), btc=btc).buy
+    off = AutoTradeConfig(min_z=0, vol_spike_ratio=0, min_gap_usd=0, gap_trend_guard_enabled=False)
+    assert run(flat(0.92), off, btc=btc).buy
 
 
 def test_min_gap_defaults_to_30_dollars():
@@ -132,10 +133,10 @@ def test_min_gap_defaults_to_30_dollars():
 
 def test_gap_below_30_blocks_the_buy_and_30_allows_it():
     # min_z off so that only the gap rule can object (z is also low whenever the gap is)
-    gap_only = AutoTradeConfig(min_z=0)
+    gap_only = AutoTradeConfig(min_z=0, gap_trend_guard_enabled=False)
 
     def up(gap):
-        return run(flat(0.92), gap_only, btc=BtcView(gap_usd=gap, sigma=0.01, sigma_ratio=1.0))
+        return run(flat(0.92), gap_only, btc=BtcView(gap_usd=gap, sigma=0.01, sigma_ratio=1.0, gap_trend=0.0))
 
     assert up(29.99).reason == "GAP_TOO_SMALL"
     assert up(0).reason == "GAP_TOO_SMALL"
@@ -146,10 +147,10 @@ def test_gap_below_30_blocks_the_buy_and_30_allows_it():
 
 def test_gap_rule_is_side_aware_for_down():
     # DOWN is the favourite (0.92), UP the long shot (0.09): the gap must be 30 BELOW the price to beat
-    gap_only = AutoTradeConfig(min_z=0)
+    gap_only = AutoTradeConfig(min_z=0, gap_trend_guard_enabled=False)
 
     def down(gap):
-        return run(flat(0.09), gap_only, down=flat(0.92), btc=BtcView(gap_usd=gap, sigma=0.01, sigma_ratio=1.0))
+        return run(flat(0.09), gap_only, down=flat(0.92), btc=BtcView(gap_usd=gap, sigma=0.01, sigma_ratio=1.0, gap_trend=0.0))
 
     assert down(-29.99).reason == "GAP_TOO_SMALL"
     assert down(80).reason == "GAP_TOO_SMALL"  # BTC above the price to beat favours UP, not DOWN
@@ -157,10 +158,105 @@ def test_gap_rule_is_side_aware_for_down():
 
 
 def test_missing_btc_gap_blocks_and_gap_zero_switches_the_rule_off():
-    only_gap = AutoTradeConfig(min_z=0, vol_spike_ratio=0)
+    only_gap = AutoTradeConfig(min_z=0, vol_spike_ratio=0, gap_trend_guard_enabled=False)
     assert run(flat(0.92), only_gap, btc=BtcView(sigma_ratio=1.0)).reason == "NO_BTC_DATA"
-    off = AutoTradeConfig(min_z=0, vol_spike_ratio=0, min_gap_usd=0)
+    off = AutoTradeConfig(min_z=0, vol_spike_ratio=0, min_gap_usd=0, gap_trend_guard_enabled=False)
     assert run(flat(0.92), off, btc=BtcView(gap_usd=1, sigma_ratio=1.0)).buy
+
+
+# ---- gap trend guard: the gap moved by `trend` USD over the lookback (price to beat is fixed, so = price change)
+TREND_CFG = AutoTradeConfig(min_z=0, vol_spike_ratio=0, min_gap_usd=0)  # only the trend guard can object
+
+
+def _trend_btc(trend, gap=80.0):
+    return BtcView(gap_usd=gap, sigma=2, sigma_ratio=1.0, gap_trend=trend)
+
+
+def test_gap_trend_defaults():
+    cfg = AutoTradeConfig()
+    assert (cfg.gap_trend_guard_enabled, cfg.gap_trend_lookback_seconds, cfg.gap_trend_min_move_usd) == (True, 5, 0)
+
+
+def test_up_is_blocked_when_the_gap_trends_down_and_bought_when_it_trends_up():
+    down = run(flat(0.92), TREND_CFG, btc=_trend_btc(-2.0))
+    assert down.reason == "GAP_TREND_AGAINST" and not down.buy
+    assert down.metrics["UP"]["gap_trend"] == -2.0 and "GAP_TREND_AGAINST" in down.metrics["UP"]["vetoes"]
+    assert run(flat(0.92), TREND_CFG, btc=_trend_btc(2.0)).buy
+
+
+def test_down_is_blocked_when_the_gap_trends_up_and_bought_when_it_trends_down():
+    def down_side(trend):  # DOWN is the favourite (0.92), UP the long shot (0.09); gap below the price to beat
+        return run(flat(0.09), TREND_CFG, down=flat(0.92), btc=_trend_btc(trend, gap=-80.0))
+
+    blocked = down_side(2.0)
+    assert blocked.side == "DOWN" and blocked.reason == "GAP_TREND_AGAINST"
+    assert down_side(-2.0).buy
+
+
+def test_flat_or_small_trend_does_not_block():
+    assert run(flat(0.92), TREND_CFG, btc=_trend_btc(0.0)).buy  # exactly flat
+    cfg = AutoTradeConfig(min_z=0, vol_spike_ratio=0, min_gap_usd=0, gap_trend_min_move_usd=1.5)
+    assert run(flat(0.92), cfg, btc=_trend_btc(-1.5)).buy  # exactly at the minimum: not beyond it
+    assert run(flat(0.92), cfg, btc=_trend_btc(-1.0)).buy  # below the minimum
+    assert run(flat(0.92), cfg, btc=_trend_btc(-1.51)).reason == "GAP_TREND_AGAINST"
+    assert run(flat(0.09), cfg, down=flat(0.92), btc=_trend_btc(1.0, gap=-80.0)).buy
+    assert run(flat(0.09), cfg, down=flat(0.92), btc=_trend_btc(1.51, gap=-80.0)).reason == "GAP_TREND_AGAINST"
+
+
+def test_min_move_zero_blocks_on_the_slightest_move_against_the_side():
+    assert run(flat(0.92), TREND_CFG, btc=_trend_btc(-0.01)).reason == "GAP_TREND_AGAINST"
+    assert run(flat(0.92), TREND_CFG, btc=_trend_btc(0.01)).buy
+
+
+def test_no_trend_data_blocks_with_no_btc_data():
+    assert run(flat(0.92), TREND_CFG, btc=_trend_btc(None)).reason == "NO_BTC_DATA"
+
+
+def test_guard_off_never_blocks_on_trend():
+    off = AutoTradeConfig(min_z=0, vol_spike_ratio=0, min_gap_usd=0, gap_trend_guard_enabled=False)
+    assert run(flat(0.92), off, btc=_trend_btc(-50.0)).buy
+    assert run(flat(0.92), off, btc=_trend_btc(None)).buy
+    assert run(flat(0.09), off, down=flat(0.92), btc=_trend_btc(50.0, gap=-80.0)).buy
+
+
+def test_trend_veto_is_a_condition_veto_with_calm_wait():
+    # outside the ask band it does not start the calm wait; in the band it does, and the wait ends when it is calm
+    out_of_band = run(flat(0.80), TREND_CFG, btc=_trend_btc(-5.0))
+    assert out_of_band.reason == "ASK_BELOW_MIN"
+    cfg = AutoTradeConfig(min_z=0, vol_spike_ratio=0, min_gap_usd=0, calm_seconds=3)
+    state = MarketState()
+    state.reset("m")
+    seen = []
+    for i in range(30):
+        now = i * 0.5
+        trend = -5.0 if i < 8 else 3.0  # falls for 4 s, then rises
+        bids = {"UP": 0.91, "DOWN": 0.08}
+        state.observe("UP", now, 0.92, bids["UP"], cfg)
+        state.observe("DOWN", now, 0.09, bids["DOWN"], cfg)
+        seen.append(decide(state, Snapshot(now=now, seconds_left=60, bids=bids, btc=_trend_btc(trend)), cfg).reason)
+    assert seen[7] == "GAP_TREND_AGAINST" and seen[8] == "WAITING_CALM" and seen[-1] == "OK_BUY"
+
+
+def test_gap_trend_from_ticks():
+    cfg = AutoTradeConfig()  # lookback 5 s
+    ticks = [(i * 1000, 60000.0 + i) for i in range(20)]  # +1 USD per second
+    now_ms = 19_000
+    view = btc_view(ticks, now_ms, 60019.0, 60000.0, cfg)
+    assert view.gap_usd == 19 and view.gap_trend == pytest.approx(5.0)  # oldest tick inside 5 s is t=14 s
+    falling = [(i * 1000, 60100.0 - 2 * i) for i in range(20)]
+    assert btc_view(falling, now_ms, 60062.0, 60000.0, cfg).gap_trend == pytest.approx(-10.0)
+    assert btc_view(ticks, now_ms, 60019.0, 60000.0, AutoTradeConfig(gap_trend_lookback_seconds=10)).gap_trend == pytest.approx(10.0)
+
+
+def test_gap_trend_is_none_without_enough_ticks():
+    cfg = AutoTradeConfig()
+    assert btc_view([], 19_000, 60019.0, 60000.0, cfg).gap_trend is None
+    assert btc_view([(18_000, 60018.0)], 19_000, 60019.0, 60000.0, cfg).gap_trend is None  # one tick
+    assert btc_view([(18_000, 60018.0), (19_000, 60019.0)], 19_000, 60019.0, 60000.0, cfg).gap_trend is None  # 1 s of 5 s
+    stale = [(i * 1000, 60000.0 + i) for i in range(10)]  # the feed stopped 10 s ago
+    assert btc_view(stale, 19_000, 60019.0, 60000.0, cfg).gap_trend is None
+    assert btc_view(stale, 9_000, None, 60000.0, cfg).gap_trend is None  # no price
+    assert btc_view(stale, 9_000, 60009.0, None, cfg).gap_trend is None  # no price to beat
 
 
 def test_jump():
