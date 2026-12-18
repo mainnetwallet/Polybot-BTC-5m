@@ -288,7 +288,10 @@ def test_gap_trend_is_none_without_enough_ticks():
     stale = [(i * 1000, 60000.0 + i) for i in range(10)]  # the feed stopped 10 s ago
     assert btc_view(stale, 19_000, 60019.0, 60000.0, cfg).gap_trend is None
     assert btc_view(stale, 9_000, None, 60000.0, cfg).gap_trend is None  # no price
-    assert btc_view(stale, 9_000, 60009.0, None, cfg).gap_trend is None  # no price to beat
+    # the feed froze 2.6 s ago (> 50% of the 5 s lookback): old slope must not be projected; 2.4 s ago still counts
+    frozen = [(i * 500, 60000.0 - i * 0.5) for i in range(35)]  # 0.5 s ticks, newest at 17 s
+    assert btc_view(frozen, 19_600, 59983.0, 60000.0, cfg).gap_trend is None
+    assert btc_view(frozen, 19_400, 59983.0, 60000.0, cfg).gap_trend is not None
 
 
 def test_jump():

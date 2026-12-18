@@ -14,6 +14,8 @@ RATIO_LAG_S = 2.0
 RATIO_MIN_PAIRS = 8
 # the ticks of the lookback must cover at least this share of it (a stale or just-started feed has no trend)
 TREND_MIN_COVERAGE = 0.5
+# ...and the newest tick must be at most this share of the lookback old (a frozen feed must not project an old slope)
+TREND_MAX_AGE = 0.5
 # the trend is projected at most this far ahead: a few seconds of slope say little about a 100 s window
 TREND_MAX_HORIZON_S = 30.0
 
@@ -44,13 +46,16 @@ def gap_trend(ticks: list[tuple[int, float]], now_ms: int, price: float | None, 
     The price to beat does not move inside a market, so the gap slope is the price slope and the price to beat
     cancels out. A fitted slope over all ticks of the lookback is steadier than "newest minus oldest tick", where one
     jittery tick can flip the sign. At least two ticks are needed and they must span TREND_MIN_COVERAGE of the
-    lookback (first to last tick), otherwise the feed is too thin or stale to judge.
+    lookback (first to last tick) and the newest tick must be at most TREND_MAX_AGE of the lookback old, otherwise
+    the feed is too thin or stale to judge.
     """
     if price is None:
         return None
     start_ms = now_ms - lookback_s * 1000.0
     rows = sorted((t, p) for t, p in ticks if start_ms <= t <= now_ms and p > 0)
     if len(rows) < 2 or rows[-1][0] - rows[0][0] < lookback_s * 1000.0 * TREND_MIN_COVERAGE - EPS:
+        return None
+    if now_ms - rows[-1][0] > lookback_s * 1000.0 * TREND_MAX_AGE + EPS:  # the feed stalled: newest tick too old
         return None
     xs = [(t - rows[0][0]) / 1000.0 for t, _ in rows]
     ys = [p for _, p in rows]
