@@ -1,6 +1,35 @@
 package com.mainnetwallet.polybot.ui.autotrade
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.mainnetwallet.polybot.data.model.AutoTradeQuote
+import com.mainnetwallet.polybot.data.model.AutoTradeStats
+import com.mainnetwallet.polybot.data.model.AutoTradeTrades
+import com.mainnetwallet.polybot.domain.Tone
+import com.mainnetwallet.polybot.ui.components.Dot
+import com.mainnetwallet.polybot.ui.components.Label
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,8 +42,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -48,8 +75,6 @@ import com.mainnetwallet.polybot.ui.components.KeyValueRow
 import com.mainnetwallet.polybot.ui.components.Pill
 import com.mainnetwallet.polybot.ui.components.PolyPullToRefresh
 import com.mainnetwallet.polybot.ui.components.ProCard
-import com.mainnetwallet.polybot.ui.components.ProSectionHeader
-import com.mainnetwallet.polybot.ui.components.SegmentedTabs
 import com.mainnetwallet.polybot.ui.components.SidePill
 import com.mainnetwallet.polybot.ui.components.SkeletonCard
 import com.mainnetwallet.polybot.ui.components.ToneChip
@@ -142,13 +167,11 @@ fun AutoTradeScreen(modifier: Modifier = Modifier) {
             }
         } else {
             Column(Modifier.fillMaxSize()) {
-                SegmentedTabs(
-                    labels = AutoTab.entries.map { it.label },
+                AutoSubTabs(
                     selected = tab.ordinal,
+                    positionOpen = state.position != null,
                     onSelect = { tab = AutoTab.entries[it] },
                     modifier = Modifier.padding(start = Space.md, top = Space.sm, end = Space.md),
-                    // a bubble on Live while a position is open
-                    counts = listOf(if (state.position != null) 1 else 0),
                 )
                 val listModifier = Modifier
                     .fillMaxWidth()
@@ -182,6 +205,9 @@ fun AutoTradeScreen(modifier: Modifier = Modifier) {
                                     )
                                 }
                                 item(key = "live") { LivePanel(state) }
+                                page.trades?.let { trades -> item(key = "stats") { StatsRow(trades) } }
+                                item(key = "quotes") { QuoteRow(state) }
+                                item(key = "band") { BandCard(state) }
                                 state.position?.let { position ->
                                     item(key = "position") {
                                         PositionCard(position = position, busy = busy, onSell = {
@@ -251,6 +277,43 @@ fun AutoTradeScreen(modifier: Modifier = Modifier) {
     }
 }
 
+/** Pill-shaped sub-tab chips in one scrollable row; a green dot on Live while a position is open. */
+@Composable
+private fun AutoSubTabs(
+    selected: Int,
+    positionOpen: Boolean,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        AutoTab.entries.forEachIndexed { index, item ->
+            val on = index == selected
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (on) scheme.primaryContainer else Color.Transparent)
+                    .selectable(selected = on, onClick = { onSelect(index) }, role = Role.Tab)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    item.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (on) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                if (item == AutoTab.Live && positionOpen) Dot(Poly.colors.up)
+            }
+        }
+    }
+}
+
 @Composable
 private fun HeaderCard(
     state: AutoTradeState,
@@ -263,53 +326,84 @@ private fun HeaderCard(
     val c = Poly.colors
     val scheme = MaterialTheme.colorScheme
     val view = autoTradeStatusView(state.status, state.reason)
-    ProCard(accent = if (state.running) c.up else null) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+    ProCard(accent = if (state.running) c.up else null, spacing = Space.sm) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.sm),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 Text("Auto Trade", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    "Its own Start/Stop. It does not depend on the engine controls above.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                )
+                ToneChip(view.label, view.tone)
             }
             if (state.mode == Modes.LIVE) Pill("LIVE", c.live, c.liveContainer)
             else Pill("PAPER", scheme.onSurfaceVariant, scheme.surfaceVariant)
+            // Its own Start/Stop, independent from the engine controls in the top bar.
+            FilledIconButton(
+                onClick = if (state.running) onStop else onStart,
+                enabled = !busy,
+                modifier = Modifier.size(44.dp),
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = if (state.running) scheme.error else c.up,
+                    contentColor = if (state.running) scheme.onError else scheme.onPrimary,
+                ),
+            ) {
+                Icon(
+                    if (state.running) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                    contentDescription = if (state.running) "Stop Auto Trade" else "Start Auto Trade",
+                )
+            }
         }
-        ToneChip(view.label, view.tone)
         val problem = state.lastError ?: error
         if (problem != null) {
             Text(problem, style = MaterialTheme.typography.bodySmall, color = scheme.error)
         }
-        if (state.running) {
-            Button(
-                onClick = onStop,
-                enabled = !busy,
-                colors = ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-            ) { Text("Stop Auto Trade", style = MaterialTheme.typography.titleMedium) }
-        } else {
-            Button(
-                onClick = onStart,
-                enabled = !busy,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-            ) { Text("Start Auto Trade", style = MaterialTheme.typography.titleMedium) }
-        }
-        OutlinedButton(
-            onClick = onResetDaily,
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("Reset daily limit") }
         if (autoTradeHasPosition(state.status) && !state.running) {
             Text(
                 "Stopped: no new buys. The open position is still sold at the target or held to settlement.",
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
             )
+        }
+        TextButton(onClick = onResetDaily, enabled = !busy) { Text("Reset daily limit") }
+    }
+}
+
+/** A ring that fills as the entry window runs down, with the time left in the middle. */
+@Composable
+private fun CountdownRing(
+    progress: Float,
+    color: Color,
+    track: Color,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.size(104.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = 8.dp.toPx()
+            val arcSize = Size(size.width - stroke, size.height - stroke)
+            val topLeft = Offset(stroke / 2f, stroke / 2f)
+            drawArc(
+                color = track,
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = stroke),
+            )
+            drawArc(
+                color = color,
+                startAngle = -90f,
+                sweepAngle = 360f * progress.coerceIn(0f, 1f),
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, style = Mono.medium.copy(fontSize = 22.sp))
+            Text("left", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -320,44 +414,164 @@ private fun LivePanel(state: AutoTradeState) {
     val scheme = MaterialTheme.colorScheme
     val progress = autoTradeWindowProgress(state.secondsLeft, state.windowSeconds)
     ProCard {
-        ProSectionHeader(
-            title = "Live market",
-            subtitle = state.marketId?.let { Fmt.shortId(it) } ?: "No market yet",
-            trailing = {
-                Text(state.secondsLeft?.let { Fmt.clock(it) } ?: "—", style = Mono.large)
-            },
-        )
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(50))
-                .background(scheme.surfaceVariant),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.lg),
         ) {
-            Box(
-                Modifier
-                    .fillMaxWidth(progress)
-                    .fillMaxHeight()
-                    .background(if (state.inWindow) c.ringStage else c.ringWaiting),
+            CountdownRing(
+                progress = progress,
+                color = if (state.inWindow) c.ringStage else c.ringWaiting,
+                track = scheme.surfaceVariant,
+                label = state.secondsLeft?.let { Fmt.clock(it) } ?: "—",
             )
-        }
-        Text(
-            if (state.inWindow) "Inside the entry window (last ${state.windowSeconds} s)"
-            else "The entry window opens at ${state.windowSeconds} s left",
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-        )
-        for (side in listOf("UP", "DOWN")) {
-            val quote = state.quotes[side]
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                SidePill(side)
-                Box(Modifier.weight(1f))
-                Text("ask ${Fmt.price(quote?.ask)}  bid ${Fmt.price(quote?.bid)}", style = Mono.body)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                if (state.inWindow) ToneChip("Entry window open", Tone.Info)
+                else ToneChip("Waiting for window", Tone.Neutral)
+                Text(state.marketId?.let { Fmt.shortId(it) } ?: "No market yet", style = Mono.body)
+                Text(
+                    if (state.inWindow) "Last ${state.windowSeconds} s of the market"
+                    else "Opens at ${state.windowSeconds} s left",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+                state.reason?.let {
+                    Text(
+                        autoTradeReasonText(it),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
             }
         }
-        KeyValueRow("Entry band (ask)", "${Fmt.price(state.nextMinAsk, 2)} – ${Fmt.price(state.maxAsk, 2)}")
+    }
+}
+
+/** Today and All time side by side: PnL, win rate and buys. */
+@Composable
+private fun StatsRow(trades: AutoTradeTrades) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        StatCard("Today", trades.today, Modifier.weight(1f))
+        StatCard("All time", trades.allTime, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun StatCard(title: String, stats: AutoTradeStats, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        color = scheme.surfaceContainer,
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
+    ) {
+        Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Label(title)
+            Text(
+                Fmt.signedUsd(stats.pnl),
+                style = Mono.medium.copy(fontSize = 20.sp),
+                color = pnlColor(stats.pnl),
+            )
+            Text("${Fmt.percent(stats.winRate, 0)} win rate", style = MaterialTheme.typography.bodySmall)
+            Text(
+                "${stats.wins} won / ${stats.losses} lost · ${stats.trades} buys",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** UP and DOWN quotes as two tiles. */
+@Composable
+private fun QuoteRow(state: AutoTradeState) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        QuoteTile("UP", state.quotes["UP"], Modifier.weight(1f))
+        QuoteTile("DOWN", state.quotes["DOWN"], Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun QuoteTile(side: String, quote: AutoTradeQuote?, modifier: Modifier = Modifier) {
+    val c = Poly.colors
+    val scheme = MaterialTheme.colorScheme
+    val accent = if (side == "UP") c.up else c.down
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        color = scheme.surfaceContainer,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+    ) {
+        Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SidePill(side)
+                Box(Modifier.weight(1f))
+                Label("ask")
+            }
+            Text(Fmt.price(quote?.ask), style = Mono.large)
+            Text("bid ${Fmt.price(quote?.bid)}", style = Mono.small, color = scheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** The entry band on a 0 to 1 price track, with a marker where each side's ask is now. */
+@Composable
+private fun BandCard(state: AutoTradeState) {
+    val c = Poly.colors
+    val scheme = MaterialTheme.colorScheme
+    val track = scheme.surfaceVariant
+    val band = scheme.primary
+    val upAsk = state.quotes["UP"]?.ask
+    val downAsk = state.quotes["DOWN"]?.ask
+    ProCard(spacing = Space.sm) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Entry band (ask)",
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Text("${Fmt.price(state.nextMinAsk, 2)} – ${Fmt.price(state.maxAsk, 2)}", style = Mono.body)
+        }
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(16.dp),
+        ) {
+            val h = 8.dp.toPx()
+            val top = (size.height - h) / 2f
+            val radius = CornerRadius(h / 2f, h / 2f)
+            drawRoundRect(
+                color = track,
+                topLeft = Offset(0f, top),
+                size = Size(size.width, h),
+                cornerRadius = radius,
+            )
+            val lo = state.nextMinAsk.coerceIn(0.0, 1.0).toFloat()
+            val hi = state.maxAsk.coerceIn(0.0, 1.0).toFloat()
+            if (hi > lo) {
+                drawRoundRect(
+                    color = band.copy(alpha = 0.5f),
+                    topLeft = Offset(lo * size.width, top),
+                    size = Size((hi - lo) * size.width, h),
+                    cornerRadius = radius,
+                )
+            }
+            if (upAsk != null) {
+                drawCircle(
+                    color = c.up,
+                    radius = 6.dp.toPx(),
+                    center = Offset(upAsk.coerceIn(0.0, 1.0).toFloat() * size.width, size.height / 2f),
+                )
+            }
+            if (downAsk != null) {
+                drawCircle(
+                    color = c.down,
+                    radius = 6.dp.toPx(),
+                    center = Offset(downAsk.coerceIn(0.0, 1.0).toFloat() * size.width, size.height / 2f),
+                )
+            }
+        }
         KeyValueRow("Cycle in this market", "${state.cycle} (${state.entries} buys)")
-        state.reason?.let { KeyValueRow("Last decision", autoTradeReasonText(it)) }
     }
 }
 

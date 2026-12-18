@@ -1,26 +1,39 @@
 package com.mainnetwallet.polybot.ui.main
 
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mainnetwallet.polybot.ui.theme.Poly
 
 /**
- * Bottom navigation: a hairline on top, a flat surface, filled icons for the open tab and outlined icons for
- * the others, a tonal pill behind the open tab and an amber dot on a tab that needs attention.
+ * Bottom navigation as a floating dock: a rounded bar inset from the screen edges. The open tab expands into a
+ * filled pill with its icon and label, the other tabs show only their icon, and an amber dot marks a tab that
+ * needs attention.
  */
 @Composable
 fun PolyBottomBar(
@@ -30,44 +43,76 @@ fun PolyBottomBar(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val colors = NavigationBarItemDefaults.colors(
-        selectedIconColor = scheme.onPrimaryContainer,
-        selectedTextColor = scheme.onSurface,
-        indicatorColor = scheme.primaryContainer,
-        unselectedIconColor = scheme.onSurfaceVariant,
-        unselectedTextColor = scheme.onSurfaceVariant,
-    )
-    Surface(modifier = modifier, color = scheme.surfaceContainerLow) {
-        Column {
-            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
-            NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(scheme.surface)
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(50),
+            color = scheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.6f)),
+        ) {
+            Row(
+                modifier = Modifier.padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Dest.entries.forEach { dest ->
-                    val selected = route == dest.route
-                    NavigationBarItem(
-                        selected = selected,
+                    DockItem(
+                        dest = dest,
+                        selected = route == dest.route,
+                        attention = dest in attention,
                         onClick = { onSelect(dest) },
-                        icon = {
-                            BadgedBox(
-                                badge = {
-                                    if (dest in attention) Badge(containerColor = Poly.colors.warn)
-                                },
-                            ) {
-                                Icon(if (selected) dest.selectedIcon else dest.icon, contentDescription = null)
-                            }
-                        },
-                        label = {
-                            Text(
-                                dest.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1,
-                            )
-                        },
-                        alwaysShowLabel = true,
-                        colors = colors,
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.DockItem(
+    dest: Dest,
+    selected: Boolean,
+    attention: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val tint = if (selected) scheme.onPrimary else scheme.onSurfaceVariant
+    // The open tab takes the space that is left; the others are fixed 40dp round targets.
+    val sizing = if (selected) Modifier.weight(1f).height(40.dp) else Modifier.size(40.dp)
+    Row(
+        modifier = sizing
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) scheme.primary else Color.Transparent)
+            .selectable(selected = selected, onClick = onClick, role = Role.Tab),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BadgedBox(
+            badge = {
+                if (attention) Badge(containerColor = Poly.colors.warn)
+            },
+        ) {
+            Icon(
+                if (selected) dest.selectedIcon else dest.icon,
+                contentDescription = dest.label,
+                tint = tint,
+            )
+        }
+        if (selected) {
+            Text(
+                dest.label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = tint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

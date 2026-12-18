@@ -1,6 +1,15 @@
 package com.mainnetwallet.polybot.ui.autotrade
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.mainnetwallet.polybot.ui.components.Dot
+import com.mainnetwallet.polybot.ui.components.Pill
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import com.mainnetwallet.polybot.data.model.AutoTradeDecision
 import com.mainnetwallet.polybot.data.model.AutoTradeSideMetrics
 import com.mainnetwallet.polybot.data.model.AutoTradeState
-import com.mainnetwallet.polybot.data.model.AutoTradeStats
 import com.mainnetwallet.polybot.data.model.AutoTradeTradeRow
 import com.mainnetwallet.polybot.data.model.AutoTradeTrades
 import com.mainnetwallet.polybot.domain.AutoTradeSpec
@@ -41,11 +49,9 @@ import com.mainnetwallet.polybot.domain.Tone
 import com.mainnetwallet.polybot.domain.autoTradeReasonText
 import com.mainnetwallet.polybot.ui.Fmt
 import com.mainnetwallet.polybot.ui.components.EmptyState
-import com.mainnetwallet.polybot.ui.components.Label
 import com.mainnetwallet.polybot.ui.components.ProCard
 import com.mainnetwallet.polybot.ui.components.ProSectionHeader
 import com.mainnetwallet.polybot.ui.components.SidePill
-import com.mainnetwallet.polybot.ui.components.StatTile
 import com.mainnetwallet.polybot.ui.components.ToneChip
 import com.mainnetwallet.polybot.ui.components.pnlColor
 import com.mainnetwallet.polybot.ui.safety.ConfirmDialog
@@ -131,44 +137,68 @@ private fun guardLines(m: AutoTradeSideMetrics, settings: Map<String, JsonElemen
 @Composable
 fun GuardsCard(state: AutoTradeState, settings: Map<String, JsonElement>?) {
     val c = Poly.colors
-    ProCard {
-        ProSectionHeader("Guards", subtitle = "Live values of every filter; any BLOCKED one vetoes a buy")
-        if (state.guards.isEmpty()) {
+    val scheme = MaterialTheme.colorScheme
+    if (state.guards.isEmpty()) {
+        ProCard {
+            ProSectionHeader("Guards", subtitle = "Live values of every filter; any BLOCKED one vetoes a buy")
             EmptyState(
                 title = "No guard data yet",
                 hint = "Guard values appear while Auto Trade is running and a market is live.",
             )
-        } else {
-            for (side in listOf("UP", "DOWN")) {
-                val metrics = state.guards[side] ?: continue
-                Row(Modifier.fillMaxWidth().padding(top = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+        }
+        return
+    }
+    val sides = listOf("UP", "DOWN").filter { state.guards.containsKey(it) }
+    val lines = sides.associateWith { side -> guardLines(state.guards.getValue(side), settings) }
+    val vetoed = sides.filter { side -> lines.getValue(side).any { it.blocked } }
+    val clear = sides.filter { it !in vetoed }
+    val summary = when {
+        vetoed.isEmpty() -> "All guards clear"
+        clear.isEmpty() -> vetoed.joinToString(" and ") + " vetoed"
+        else -> vetoed.joinToString(", ") + " vetoed, " + clear.joinToString(", ") + " clear"
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        ProCard(accent = if (vetoed.isEmpty()) c.up else c.warn, spacing = Space.xs) {
+            Text(summary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Live values of every filter. Any blocked guard vetoes a buy.",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+        }
+        sides.forEach { side ->
+            val metrics = state.guards.getValue(side)
+            ProCard(spacing = Space.xs) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     SidePill(side)
                     Box(Modifier.weight(1f))
                     Text("${Fmt.price(metrics.ask)} / ${Fmt.price(metrics.bid)}", style = Mono.small)
                 }
-                guardLines(metrics, settings).forEach { line ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                lines.getValue(side).forEach { line ->
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = Space.xs),
+                        verticalAlignment = Alignment.Top,
+                    ) {
                         Column(Modifier.weight(1f)) {
                             Text(line.label, style = MaterialTheme.typography.bodyMedium)
                             if (line.note != null) {
                                 Text(
                                     line.note,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = scheme.onSurfaceVariant,
                                 )
                             }
                         }
-                        Column(horizontalAlignment = Alignment.End) {
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(line.value, style = Mono.small)
-                            Text(
-                                if (line.blocked) "BLOCKED" else "OK",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (line.blocked) c.warn else c.up,
-                            )
+                            if (line.blocked) Pill("BLOCKED", c.warn, c.warnContainer)
+                            else Pill("OK", c.up, c.upContainer)
                         }
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             }
         }
     }
@@ -178,40 +208,68 @@ fun GuardsCard(state: AutoTradeState, settings: Map<String, JsonElement>?) {
 
 @Composable
 fun DecisionsCard(decisions: List<AutoTradeDecision>) {
-    ProCard {
+    ProCard(spacing = 0.dp) {
         ProSectionHeader("Decisions", subtitle = "Why Auto Trade bought or skipped (a row only when the reason changes)")
+        Spacer(Modifier.height(Space.md))
         if (decisions.isEmpty()) {
             EmptyState(title = "No decisions yet", hint = "Start Auto Trade and wait for the entry window.")
         } else {
-            decisions.take(SHOWN_DECISIONS).forEach { d ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(Fmt.time(d.time), style = Mono.small, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .padding(horizontal = Space.sm),
-                    ) {
-                        Text(autoTradeReasonText(d.reason), style = MaterialTheme.typography.bodyMedium)
-                    }
-                    if (d.side != null) SidePill(d.side)
-                    if (d.ask != null) Text(" " + Fmt.price(d.ask), style = Mono.small)
-                }
+            val shown = decisions.take(SHOWN_DECISIONS)
+            shown.forEachIndexed { index, d -> DecisionRow(d, last = index == shown.lastIndex) }
+        }
+    }
+}
+
+/** One decision on a vertical timeline: a coloured dot and line, the time, the reason and the side with its ask. */
+@Composable
+private fun DecisionRow(d: AutoTradeDecision, last: Boolean) {
+    val c = Poly.colors
+    val scheme = MaterialTheme.colorScheme
+    val dot = when (d.reason) {
+        "OK_BUY", "TAKE_PROFIT" -> c.up
+        "STOP_LOSS" -> c.down
+        "OUTSIDE_WINDOW", "AUTOTRADE_STOPPED", "SLOT_BUSY" -> scheme.onSurfaceVariant
+        else -> c.warn
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(Space.md),
+    ) {
+        Column(Modifier.fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.padding(top = 5.dp)) { Dot(dot, size = 10.dp) }
+            if (!last) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .width(1.dp)
+                        .background(scheme.outlineVariant),
+                )
             }
+        }
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(bottom = Space.md),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    Fmt.time(d.time),
+                    style = Mono.small,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                if (d.side != null) SidePill(d.side)
+                if (d.ask != null) Text(" " + Fmt.price(d.ask), style = Mono.small)
+            }
+            Text(autoTradeReasonText(d.reason), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
 
 // ---- trade history -----------------------------------------------------------------------------------------------
-
-@Composable
-private fun StatsColumn(title: String, stats: AutoTradeStats, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        Label(title)
-        StatTile("PnL", Fmt.signedUsd(stats.pnl), valueColor = pnlColor(stats.pnl))
-        StatTile("Win rate", Fmt.percent(stats.winRate, 0), hint = "${stats.wins} won / ${stats.losses} lost")
-        StatTile("Buys", stats.trades.toString())
-    }
-}
 
 @Composable
 private fun TradeLine(row: AutoTradeTradeRow) {
@@ -238,15 +296,10 @@ private fun TradeLine(row: AutoTradeTradeRow) {
 @Composable
 fun HistoryCard(trades: AutoTradeTrades?) {
     ProCard {
-        ProSectionHeader("Trade history", subtitle = "Auto Trade only (stages and one-tap are in Analytics)")
+        ProSectionHeader("Trades", subtitle = "Auto Trade only. Today and All time are on the Live tab.")
         if (trades == null) {
             Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.lg)) {
-                StatsColumn("Today", trades.today, Modifier.weight(1f))
-                StatsColumn("All time", trades.allTime, Modifier.weight(1f))
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             if (trades.history.isEmpty()) {
                 EmptyState(title = "No Auto Trade trades yet", hint = "Trades appear here once Auto Trade buys.")
             } else {
@@ -316,6 +369,8 @@ fun SettingsCard(
         AutoTradeSpec.groups.forEach { group ->
             val expanded = open == group.id
             val groupHasError = group.fields.any { errors.containsKey(it.key) }
+            // The group's on/off flag becomes a switch in its header instead of an "Enabled" row inside.
+            val flag = group.fields.firstOrNull { it.kind == AutoTradeSpec.Kind.Bool }
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -330,6 +385,13 @@ fun SettingsCard(
                     color = if (groupHasError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
+                if (flag != null) {
+                    Switch(
+                        checked = draft[flag.key] == "true",
+                        onCheckedChange = { onDraftChange(draft + (flag.key to it.toString())) },
+                        modifier = Modifier.padding(end = Space.sm),
+                    )
+                }
                 Icon(
                     if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
                     contentDescription = if (expanded) "Collapse" else "Expand",
@@ -344,7 +406,7 @@ fun SettingsCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    group.fields.forEach { field ->
+                    group.fields.filter { it !== flag }.forEach { field ->
                         FieldRow(
                             field = field,
                             value = draft[field.key].orEmpty(),
@@ -359,6 +421,7 @@ fun SettingsCard(
         Button(
             onClick = onSave,
             enabled = !busy && dirty && errors.isEmpty(),
+            shape = RoundedCornerShape(50),
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Save settings") }
         if (errors.isNotEmpty()) {
@@ -371,6 +434,7 @@ fun SettingsCard(
         OutlinedButton(
             onClick = { confirmReset = true },
             enabled = !busy,
+            shape = RoundedCornerShape(50),
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Reset to defaults") }
     }
