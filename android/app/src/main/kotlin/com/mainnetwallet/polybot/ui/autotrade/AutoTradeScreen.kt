@@ -99,9 +99,9 @@ private enum class AutoTab(val label: String) {
 
 /**
  * Auto Trade tab, split into sub-tabs: Live (the live market and the open position), Guards, Log (the decision
- * feed), History and Setup (the settings and Reset daily limit). Auto Trade's own Start/Stop button sits in the tab
- * row just left of Setup, independent from the engine controls in the top bar. The page re-reads the PC every second
- * while it is on screen.
+ * feed), History and Setup (the settings and Reset daily limit). Auto Trade's own Start/Stop button sits at the right
+ * end of the tab row, just right of Setup, independent from the engine controls in the top bar. The page re-reads the
+ * PC every second while it is on screen.
  */
 @Composable
 fun AutoTradeScreen(modifier: Modifier = Modifier) {
@@ -276,9 +276,9 @@ fun AutoTradeScreen(modifier: Modifier = Modifier) {
 }
 
 /**
- * Pill-shaped sub-tab chips with Auto Trade's Start/Stop button just left of Setup, so it shows on every tab. Live to
- * History scroll in the space that is left; the button and Setup stay pinned on the right. A green dot on Live while
- * a position is open.
+ * Pill-shaped sub-tab chips with Auto Trade's Start/Stop button at the far right, just right of Setup, so it shows
+ * on every tab. Live to History scroll in the space that is left; Setup and the button stay pinned on the right. A
+ * green dot on Live while a position is open.
  */
 @Composable
 private fun AutoSubTabs(
@@ -315,6 +315,12 @@ private fun AutoSubTabs(
                 }
             }
         }
+        SubTabChip(
+            label = AutoTab.Setup.label,
+            on = setup == selected,
+            dot = false,
+            onClick = { onSelect(setup) },
+        )
         FilledIconButton(
             onClick = onToggleRun,
             enabled = !busy,
@@ -329,12 +335,6 @@ private fun AutoSubTabs(
                 contentDescription = if (running) "Stop Auto Trade" else "Start Auto Trade",
             )
         }
-        SubTabChip(
-            label = AutoTab.Setup.label,
-            on = setup == selected,
-            dot = false,
-            onClick = { onSelect(setup) },
-        )
     }
 }
 
