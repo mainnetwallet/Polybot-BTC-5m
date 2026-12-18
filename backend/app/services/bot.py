@@ -149,6 +149,8 @@ class TradingBot:
         )
         self._at_dirty = False
         self._at_task: asyncio.Task | None = None
+        self._broadcast_task: asyncio.Task | None = None  # at most one pushed snapshot is built at a time
+        self._broadcast_again = False
 
         self._status = "STOPPED"
         self._mode = "paper"
@@ -1706,13 +1708,29 @@ class TradingBot:
             self._notify_telegram(resumed, tg.MAIN_KEYBOARD)
 
     def _schedule_broadcast(self) -> None:
-        """Push the new state to open dashboards from sync code (a guard trip runs inside the trading path)."""
+        """Push the new state to open dashboards from sync code (a guard trip runs inside the trading path).
+
+        Calls that arrive while a snapshot is being built are merged into ONE more pass. Before, every call
+        started its own snapshot (database read + fan-out), so a flickering Auto Trade decision piled them up.
+        """
         try:
-            task = asyncio.get_running_loop().create_task(self._broadcast_state())
+            loop = asyncio.get_running_loop()
         except RuntimeError:
             return
+        self._broadcast_again = True
+        task = self._broadcast_task
+        if task is not None and not task.done():
+            return
+        task = loop.create_task(self._broadcast_worker(), name="state-broadcast")
+        self._broadcast_task = task
         self._background_tasks.add(task)
         task.add_done_callback(self._background_tasks.discard)
+
+    async def _broadcast_worker(self) -> None:
+        while self._broadcast_again:
+            self._broadcast_again = False
+            await self._broadcast_state()
+            await asyncio.sleep(0.1)  # a burst of changes becomes one push per 100 ms at most
 
     def _notify_telegram(self, text: str, keyboard: dict | None = None) -> None:
         if not self.telegram.enabled:

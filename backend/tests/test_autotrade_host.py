@@ -366,3 +366,28 @@ async def test_daily_reset_lets_auto_trade_start_and_buy_again(field, pnl):
     await _step(bot, market)
     assert bot.autotrade.running
     assert len(_orders()) == 1  # it buys again
+
+
+async def test_broadcast_requests_are_merged(monkeypatch):
+    """A burst of _schedule_broadcast() calls builds few snapshots, not one each (a flickering decision used to
+    start a database read + fan-out per change), and the last request is never lost."""
+    import asyncio
+
+    market = make_market()
+    bot = _bot(market)
+    built = []
+
+    async def fake_broadcast():
+        built.append(1)
+        await asyncio.sleep(0.05)  # a snapshot takes a while
+
+    monkeypatch.setattr(bot, "_broadcast_state", fake_broadcast)
+    for _ in range(50):
+        bot._schedule_broadcast()
+        await asyncio.sleep(0)
+    await bot._broadcast_task
+    assert 1 <= len(built) <= 2  # the first one, plus one pass for everything that came in meanwhile
+    count = len(built)
+    bot._schedule_broadcast()  # a later request is served again
+    await bot._broadcast_task
+    assert len(built) == count + 1

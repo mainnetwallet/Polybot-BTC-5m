@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.autotrade.engine import min_ask_for
 from app.autotrade.state import SIDES
@@ -136,9 +136,20 @@ def trades_payload(bot, mode: str, limit: int = 100) -> dict:
     A result sits on the SELL, or on the BUY whose shares were held to settlement. "Today" goes by the
     order's time, from the same daily floor as the rest of the bot."""
     with session_scope() as session:
+        # only this feature's filled orders leave the database (buy keys end in :s8, sell keys in :s8:sell:<id>);
+        # the key check below stays as the exact test
+        stage = f":s{AUTO_STAGE}"
         orders = [
-            o for o in session.execute(select(Order).where(Order.mode == mode).order_by(Order.id)).scalars()
-            if OrderManager._key_stage(o.order_key) == AUTO_STAGE and (o.filled_size or 0) > 0
+            o for o in session.execute(
+                select(Order)
+                .where(
+                    Order.mode == mode,
+                    Order.filled_size > 0,
+                    or_(Order.order_key.like(f"%{stage}"), Order.order_key.like(f"%{stage}:sell:%")),
+                )
+                .order_by(Order.id)
+            ).scalars()
+            if OrderManager._key_stage(o.order_key) == AUTO_STAGE
         ]
         resolutions = dict(session.execute(
             select(Position.market_id, Position.resolution).where(

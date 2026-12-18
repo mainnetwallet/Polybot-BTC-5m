@@ -63,9 +63,9 @@ def evaluate_layers(state: MarketState, side: str, now: float, seconds_left: flo
     flip_until = 0.0
     if cfg.flip_guard_enabled:
         hold = max(cfg.flip_lookback_seconds, cfg.flip_cooldown_seconds)
-        hits = [t for t, a in other.asks(now, cfg.flip_lookback_seconds) if a >= cfg.flip_other_side_min - EPS]
-        if hits and now - hits[-1] <= hold + EPS:
-            flip_until = hits[-1] + hold
+        last_hit = other.last_at_or_above(now, cfg.flip_lookback_seconds, cfg.flip_other_side_min - EPS)
+        if last_hit is not None and now - last_hit <= hold + EPS:
+            flip_until = last_hit + hold
             behaviour.append("FLIP_GUARD")
 
     path, er, swings = chop_metrics(me.grid(now, cfg.chop_window_seconds), cfg.chop_min_move)

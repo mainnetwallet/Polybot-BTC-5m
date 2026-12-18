@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Query
@@ -77,7 +78,8 @@ def register_routes(router: APIRouter, bot, resolve_mode) -> None:
 
     @router.get("/autotrade/trades")
     async def trades(mode: str | None = Query(default=None), limit: int = Query(default=100, ge=1, le=500)) -> dict:
-        return views.trades_payload(bot, resolve_mode(mode), limit)
+        # database work: a thread, so the book / order loop of the bot never waits for the history query
+        return await asyncio.to_thread(views.trades_payload, bot, resolve_mode(mode), limit)
 
     @router.get("/autotrade/decisions")
     async def decisions() -> list[dict]:
