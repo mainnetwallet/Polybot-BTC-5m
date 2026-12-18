@@ -391,3 +391,33 @@ async def test_broadcast_requests_are_merged(monkeypatch):
     bot._schedule_broadcast()  # a later request is served again
     await bot._broadcast_task
     assert len(built) == count + 1
+
+
+async def test_limit_read_that_races_a_booked_sale_is_read_again(monkeypatch):
+    """A daily-limit read that started before a sale was booked must not pass as fresh: the next buy has to see
+    that loss (it used to stamp its older numbers as fresh and could buy again within the 2 s cache)."""
+    import asyncio
+
+    from app.autotrade.host import BotPort
+
+    market = make_market(remaining=90)
+    bot = _bot(market)
+    port = bot._autotrade_port
+    calls = []
+
+    def fake_read(mode, portfolio):
+        calls.append(1)
+        if len(calls) == 1:
+            time.sleep(0.1)  # the sale is booked and the port invalidated while this read runs
+            return {"loss": 0.0, "win": 0.0, "losses": 0, "wins": 0, "floor": "f"}
+        return {"loss": -1.5, "win": 0.0, "losses": 1, "wins": 0, "floor": "f"}
+
+    monkeypatch.setattr(BotPort, "_read_ledger", staticmethod(fake_read))
+    task = asyncio.create_task(port.refresh_pnl())
+    await asyncio.sleep(0.02)
+    port.invalidate()  # what a sale does
+    await task
+    assert len(calls) == 2
+    assert port.limit_reached(bot.autotrade_settings.get()) == "daily loss limit"
+    await port.refresh_pnl()  # fresh now: no further read inside the 2 s cache
+    assert len(calls) == 2

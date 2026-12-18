@@ -42,6 +42,9 @@ class BotPort:
         self._ledger: dict | None = None
         self._alerted_floor: str | None = None  # the daily window the "stopped for today" alert went out for
         self._pnl_at = 0.0
+        # bumped whenever the limit state must be judged again (a sale was booked, a reset, a new start): a read that
+        # was already running then must not stamp its older numbers as fresh
+        self._pnl_gen = 0
         self._global_halt: str | None = None
         self._btc: tuple[int, BtcView] | None = None
         self._next_buy_at = 0.0
@@ -58,10 +61,15 @@ class BotPort:
         self._ledger = None
         self._global_halt = None
         self._alerted_floor = None
+        self._stale_pnl()
+
+    def _stale_pnl(self) -> None:
+        """The daily limits must be read again before the next buy, also if a read is running right now."""
         self._pnl_at = 0.0
+        self._pnl_gen += 1
 
     def invalidate(self, market_id: str | None = None) -> None:
-        self._pnl_at = 0.0
+        self._stale_pnl()
         for key in list(self._cache):
             if market_id is None or key[1] == market_id:
                 self._dirty.add(key)
@@ -154,18 +162,24 @@ class BotPort:
         bot = self._bot
         main = bot.runtime.get()
         cfg = bot.autotrade_settings.get()
-        ledger = await asyncio.to_thread(self._read_ledger, bot._mode, bot.portfolio)
-        self._ledger = ledger
-        if cfg.max_daily_loss > 0:
-            self._alert_daily_stop(cfg.max_daily_loss, ledger)
-        halted = None
-        if main.max_daily_loss > 0 or main.daily_profit_target > 0:
-            halted = await asyncio.to_thread(
-                self._read_global_halt, bot._mode, bot.portfolio, bot._marks(),
-                bot.settings.daily_limit_include_unrealized, main.max_daily_loss, main.daily_profit_target,
-            )
-        self._global_halt = halted
-        self._pnl_at = time.monotonic()
+        for _attempt in range(3):
+            gen = self._pnl_gen
+            ledger = await asyncio.to_thread(self._read_ledger, bot._mode, bot.portfolio)
+            halted = None
+            if main.max_daily_loss > 0 or main.daily_profit_target > 0:
+                halted = await asyncio.to_thread(
+                    self._read_global_halt, bot._mode, bot.portfolio, bot._marks(),
+                    bot.settings.daily_limit_include_unrealized, main.max_daily_loss, main.daily_profit_target,
+                )
+            self._ledger = ledger
+            self._global_halt = halted
+            if cfg.max_daily_loss > 0:
+                self._alert_daily_stop(cfg.max_daily_loss, ledger)
+            if gen == self._pnl_gen:
+                self._pnl_at = time.monotonic()
+                return
+            # a sale was booked (or a reset happened) while this read ran: it may not include it. Read again,
+            # never let these numbers pass as fresh: a buy right after a losing sale must see that loss.
 
     @staticmethod
     def _read_global_halt(
@@ -275,7 +289,7 @@ class BotPort:
         sold = any(r.filled_size > 0 for r in results)
         if sold:
             self._sell_failures = 0
-            self._pnl_at = 0.0  # judge the daily loss again before any new buy
+            self._stale_pnl()  # judge the daily loss again before any new buy
             self._next_sell_at = 0.0
             self.last_error = None
             bot._schedule_broadcast()
