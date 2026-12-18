@@ -7,14 +7,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -99,9 +92,9 @@ private enum class AutoTab(val label: String) {
 }
 
 /**
- * Auto Trade tab, split into sub-tabs: Live (its own Start/Stop, independent from the engine controls in the top
- * bar, the live market and the open position), Guards, Log (the decision feed), History and Setup (the settings).
- * The page re-reads the PC every second while it is on screen.
+ * Auto Trade tab, split into sub-tabs: Live (the live market and the open position), Guards, Log (the decision
+ * feed), History and Setup (the settings, plus the Auto Trade Start/Stop and Reset daily limit, independent from the
+ * engine controls in the top bar). The page re-reads the PC every second while it is on screen.
  */
 @Composable
 fun AutoTradeScreen(modifier: Modifier = Modifier) {
@@ -185,24 +178,7 @@ fun AutoTradeScreen(modifier: Modifier = Modifier) {
                         when (tab) {
                             AutoTab.Live -> {
                                 item(key = "header") {
-                                    HeaderCard(
-                                        state = state,
-                                        error = page.error,
-                                        busy = busy,
-                                        onStart = {
-                                            host.tap()
-                                            dialog = if (state.mode == Modes.LIVE) AutoDialog.StartLive
-                                            else AutoDialog.StartPaper
-                                        },
-                                        onStop = {
-                                            host.tap()
-                                            perform { vm.stop() }
-                                        },
-                                        onResetDaily = {
-                                            host.tap()
-                                            dialog = AutoDialog.ResetDaily
-                                        },
-                                    )
+                                    HeaderCard(state = state, error = page.error)
                                 }
                                 item(key = "live") { LivePanel(state) }
                                 page.trades?.let { trades -> item(key = "stats") { StatsRow(trades) } }
@@ -226,6 +202,20 @@ fun AutoTradeScreen(modifier: Modifier = Modifier) {
                                     draft = draft,
                                     onDraftChange = { draft = it },
                                     busy = busy,
+                                    running = state.running,
+                                    onStart = {
+                                        host.tap()
+                                        dialog = if (state.mode == Modes.LIVE) AutoDialog.StartLive
+                                        else AutoDialog.StartPaper
+                                    },
+                                    onStop = {
+                                        host.tap()
+                                        perform { vm.stop() }
+                                    },
+                                    onResetDaily = {
+                                        host.tap()
+                                        dialog = AutoDialog.ResetDaily
+                                    },
                                     onSave = {
                                         val edited = draft
                                         perform { vm.saveSettings(edited) }
@@ -314,44 +304,26 @@ private fun AutoSubTabs(
     }
 }
 
+/** Compact status strip: name, status and mode. Start/Stop and Reset daily limit live in the Setup tab. */
 @Composable
 private fun HeaderCard(
     state: AutoTradeState,
     error: String?,
-    busy: Boolean,
-    onStart: () -> Unit,
-    onStop: () -> Unit,
-    onResetDaily: () -> Unit,
 ) {
     val c = Poly.colors
     val scheme = MaterialTheme.colorScheme
     val view = autoTradeStatusView(state.status, state.reason)
-    ProCard(accent = if (state.running) c.up else null, spacing = Space.sm) {
+    ProCard(accent = if (state.running) c.up else null, contentPadding = Space.md, spacing = Space.xs) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                Text("Auto Trade", style = MaterialTheme.typography.titleLarge)
+                Text("Auto Trade", style = MaterialTheme.typography.titleMedium)
                 ToneChip(view.label, view.tone)
             }
             if (state.mode == Modes.LIVE) Pill("LIVE", c.live, c.liveContainer)
             else Pill("PAPER", scheme.onSurfaceVariant, scheme.surfaceVariant)
-            // Its own Start/Stop, independent from the engine controls in the top bar.
-            FilledIconButton(
-                onClick = if (state.running) onStop else onStart,
-                enabled = !busy,
-                modifier = Modifier.size(44.dp),
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = if (state.running) scheme.error else c.up,
-                    contentColor = if (state.running) scheme.onError else scheme.onPrimary,
-                ),
-            ) {
-                Icon(
-                    if (state.running) Icons.Filled.Stop else Icons.Filled.PlayArrow,
-                    contentDescription = if (state.running) "Stop Auto Trade" else "Start Auto Trade",
-                )
-            }
         }
         val problem = state.lastError ?: error
         if (problem != null) {
@@ -364,7 +336,6 @@ private fun HeaderCard(
                 color = scheme.onSurfaceVariant,
             )
         }
-        TextButton(onClick = onResetDaily, enabled = !busy) { Text("Reset daily limit") }
     }
 }
 
