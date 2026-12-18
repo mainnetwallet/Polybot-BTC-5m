@@ -123,7 +123,44 @@ def test_spread():
 ])
 def test_btc_layers(btc, reason):
     assert run(flat(0.92), btc=btc).reason == reason
-    assert run(flat(0.92), AutoTradeConfig(min_z=0, vol_spike_ratio=0), btc=btc).buy
+    assert run(flat(0.92), AutoTradeConfig(min_z=0, vol_spike_ratio=0, min_gap_usd=0), btc=btc).buy
+
+
+def test_min_gap_defaults_to_30_dollars():
+    assert AutoTradeConfig().min_gap_usd == 30
+
+
+def test_gap_below_30_blocks_the_buy_and_30_allows_it():
+    # min_z off so that only the gap rule can object (z is also low whenever the gap is)
+    gap_only = AutoTradeConfig(min_z=0)
+
+    def up(gap):
+        return run(flat(0.92), gap_only, btc=BtcView(gap_usd=gap, sigma=0.01, sigma_ratio=1.0))
+
+    assert up(29.99).reason == "GAP_TOO_SMALL"
+    assert up(0).reason == "GAP_TOO_SMALL"
+    assert up(-50).reason == "GAP_TOO_SMALL"  # BTC on the wrong side of the price to beat
+    assert up(30).reason == "OK_BUY"
+    assert up(31).reason == "OK_BUY"
+
+
+def test_gap_rule_is_side_aware_for_down():
+    # DOWN is the favourite (0.92), UP the long shot (0.09): the gap must be 30 BELOW the price to beat
+    gap_only = AutoTradeConfig(min_z=0)
+
+    def down(gap):
+        return run(flat(0.09), gap_only, down=flat(0.92), btc=BtcView(gap_usd=gap, sigma=0.01, sigma_ratio=1.0))
+
+    assert down(-29.99).reason == "GAP_TOO_SMALL"
+    assert down(80).reason == "GAP_TOO_SMALL"  # BTC above the price to beat favours UP, not DOWN
+    assert down(-30).reason == "OK_BUY"
+
+
+def test_missing_btc_gap_blocks_and_gap_zero_switches_the_rule_off():
+    only_gap = AutoTradeConfig(min_z=0, vol_spike_ratio=0)
+    assert run(flat(0.92), only_gap, btc=BtcView(sigma_ratio=1.0)).reason == "NO_BTC_DATA"
+    off = AutoTradeConfig(min_z=0, vol_spike_ratio=0, min_gap_usd=0)
+    assert run(flat(0.92), off, btc=BtcView(gap_usd=1, sigma_ratio=1.0)).buy
 
 
 def test_jump():

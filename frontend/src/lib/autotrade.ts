@@ -185,7 +185,7 @@ export const DEFAULTS: AutoTradeSettings = {
   max_entries_per_market: 0,
   max_daily_loss: 1,
   daily_profit_target: 0,
-  min_gap_usd: 0,
+  min_gap_usd: 30,
   min_history_seconds: 2,
   crash_guard_enabled: true,
   crash_lookback_seconds: 5,

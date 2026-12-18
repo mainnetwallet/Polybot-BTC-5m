@@ -10,7 +10,7 @@
   "max_entries_per_market": 0,
   "max_daily_loss": 1.0,
   "daily_profit_target": 0.0,
-  "min_gap_usd": 0.0,
+  "min_gap_usd": 30.0,
   "min_history_seconds": 2.0,
   "crash_guard_enabled": true,
   "crash_lookback_seconds": 5,
