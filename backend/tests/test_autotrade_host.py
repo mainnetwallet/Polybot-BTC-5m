@@ -421,3 +421,72 @@ async def test_limit_read_that_races_a_booked_sale_is_read_again(monkeypatch):
     assert port.limit_reached(bot.autotrade_settings.get()) == "daily loss limit"
     await port.refresh_pnl()  # fresh now: no further read inside the 2 s cache
     assert len(calls) == 2
+
+
+# ------------------------------------------------------------- BTC gap re-check at buy time
+def _port(bot):
+    return bot._autotrade_port
+
+
+@pytest.mark.parametrize(
+    "side, price, blocked",
+    [
+        ("UP", 100_030.0, False),  # exactly the minimum, on the right side
+        ("UP", 100_029.99, True),  # a cent short
+        ("UP", 99_950.0, True),  # the gap is on the DOWN side: an UP buy must not go out
+        ("DOWN", 99_970.0, False),
+        ("DOWN", 99_970.01, True),
+        ("DOWN", 100_050.0, True),  # the gap is on the UP side: a DOWN buy must not go out
+    ],
+)
+def test_gap_blocker_is_side_aware(side, price, blocked):
+    bot = _bot(make_market(remaining=90))
+    bot.btc.gap_inputs = lambda _market: (price, 100_000.0, "")
+    reason = _port(bot).gap_blocker(bot._market, side, bot.autotrade_settings.get())
+    assert (reason is not None) is blocked
+
+
+def test_gap_blocker_blocks_without_data_and_is_off_at_zero():
+    bot = _bot(make_market(remaining=90))
+    cfg = bot.autotrade_settings.get()
+    bot.btc.gap_inputs = lambda _market: (None, None, "BTC price is stale (30s old)")
+    assert "stale" in _port(bot).gap_blocker(bot._market, "UP", cfg)
+
+    def boom(_market):
+        raise RuntimeError("feed down")
+
+    bot.btc.gap_inputs = boom
+    assert _port(bot).gap_blocker(bot._market, "UP", cfg) is not None
+    off = cfg.model_copy(update={"min_gap_usd": 0})
+    assert _port(bot).gap_blocker(bot._market, "UP", off) is None
+
+
+async def test_buy_is_blocked_when_the_gap_turns_against_the_side_after_the_decision():
+    market = make_market(remaining=90)
+    bot = _bot(market)
+    state = {"price": 100_100.0}  # the decision sees +100 (UP favourable)
+    bot.btc.gap_inputs = lambda _market: (state["price"], 100_000.0, "")
+    real_balance = bot._balance_fast
+
+    async def balance_then_btc_drops():  # time passes while the balance is read: BTC falls under the price to beat
+        value = await real_balance()
+        state["price"] = 99_960.0
+        return value
+
+    bot._balance_fast = balance_then_btc_drops
+    await bot.start_autotrade()
+    _quote(bot, market, 0.91, 0.90)
+    await _step(bot, market)
+    assert bot.autotrade.last.reason == "OK_BUY"  # the decision was fine ...
+    assert _orders() == []  # ... but nothing was sent: the buy-time look found the gap against UP
+    error = _port(bot).last_error or ""
+    assert "buy blocked" in error and "against" in error
+
+
+async def test_buy_goes_out_when_the_gap_still_favours_the_side_at_buy_time():
+    market = make_market(remaining=90)
+    bot = _bot(market)  # gap_inputs: +100 on every call
+    await bot.start_autotrade()
+    _quote(bot, market, 0.91, 0.90)
+    await _step(bot, market)
+    assert [(o.side, o.status) for o in _orders()] == [("UP", "FILLED")]
