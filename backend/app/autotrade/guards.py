@@ -122,6 +122,8 @@ def evaluate_layers(state: MarketState, side: str, now: float, seconds_left: flo
     z = None
     if favourable is not None and btc.sigma:
         z = favourable / (btc.sigma * math.sqrt(max(seconds_left, 1.0)))
+    # the gap (USD, in this side's favour) that min_z asks for right now: shown next to z so a block is explainable
+    z_gap_needed = cfg.min_z * btc.sigma * math.sqrt(max(seconds_left, 1.0)) if cfg.min_z > 0 and btc.sigma else None
     if cfg.min_z > 0:
         if z is None:
             condition.append("NO_BTC_DATA")
@@ -152,6 +154,7 @@ def evaluate_layers(state: MarketState, side: str, now: float, seconds_left: flo
 
     metrics = {"ask": ask, "bid": bid, "spread": spread, "path": round(path, 4), "er": round(er, 4), "swings": swings,
                "z": None if z is None else round(z, 3),
+               "z_gap_needed": None if z_gap_needed is None else round(z_gap_needed, 2),
                "gap": None if favourable is None else round(favourable, 2),  # BTC gap in this side's favour, USD
                "gap_trend": None if btc.gap_trend is None else round(btc.gap_trend, 4), "sigma_ratio": btc.sigma_ratio,
                "crash_until": me.crash_until, "jump_until": me.jump_until, "flip_until": flip_until}

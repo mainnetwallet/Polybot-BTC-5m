@@ -50,25 +50,29 @@ function rowsFor(m: AutoTradeSideMetrics, s: AutoTradeSettings | null): Row[] {
     {
       label: "BTC z-score",
       value: m.z === null ? "no data" : fmtNum(m.z, 2),
-      blocked: vetoed("Z_TOO_LOW") || vetoed("NO_BTC_DATA"),
-      note: s && s.min_z > 0 ? `min ${s.min_z}` : "off",
+      // only its own reasons: NO_BTC_DATA is shared with the other BTC guards, so it is judged by this row's own value
+      blocked: vetoed("Z_TOO_LOW") || Boolean(s && s.min_z > 0 && m.z === null),
+      note:
+        s && s.min_z > 0
+          ? `min ${s.min_z}${m.z_gap_needed != null ? ` · needs gap ≥ ${fmtNum(m.z_gap_needed, 1)} USD now` : ""}`
+          : "off",
     },
     {
       label: "BTC gap",
       value: m.gap === null || m.gap === undefined ? "no data" : `${m.gap > 0 ? "+" : ""}${fmtNum(m.gap, 2)} USD`,
-      blocked: vetoed("GAP_TOO_SMALL") || (Boolean(s && s.min_gap_usd > 0) && vetoed("NO_BTC_DATA")),
+      blocked: vetoed("GAP_TOO_SMALL") || Boolean(s && s.min_gap_usd > 0 && m.gap === null),
       note: s && s.min_gap_usd > 0 ? `min ${s.min_gap_usd} USD in this side's favour` : "off",
     },
     {
       label: "Gap trend",
       value: m.gap_trend === null || m.gap_trend === undefined ? "no data" : `${m.gap_trend > 0 ? "+" : ""}${fmtNum(m.gap_trend, 2)} USD`,
-      blocked: vetoed("GAP_TREND_AGAINST") || (Boolean(s?.gap_trend_guard_enabled) && vetoed("NO_BTC_DATA")),
+      blocked: vetoed("GAP_TREND_AGAINST") || Boolean(s?.gap_trend_guard_enabled && (m.gap_trend === null || m.gap_trend === undefined)),
       note: s && s.gap_trend_guard_enabled ? `${s.gap_trend_lookback_seconds}s, min move ${s.gap_trend_min_move_usd}` : "off",
     },
     {
       label: "BTC vol ratio",
       value: m.sigma_ratio === null ? "—" : fmtNum(m.sigma_ratio, 2),
-      blocked: vetoed("VOL_SPIKE"),
+      blocked: vetoed("VOL_SPIKE") || Boolean(s && s.vol_spike_ratio > 0 && m.sigma_ratio === null),
       note: s && s.vol_spike_ratio > 0 ? `spike at ${s.vol_spike_ratio}` : "off",
     },
     {

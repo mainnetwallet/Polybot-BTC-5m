@@ -476,6 +476,7 @@ export interface AutoTradeSideMetrics {
   er: number;
   swings: number;
   z: number | null;
+  z_gap_needed?: number | null;
   gap: number | null;
   gap_trend: number | null;
   sigma_ratio: number | null;

@@ -42,6 +42,7 @@ data class AutoTradeSideMetrics(
     val er: Double = 1.0,
     val swings: Int = 0,
     val z: Double? = null,
+    @SerialName("z_gap_needed") val zGapNeeded: Double? = null,
     val gap: Double? = null,
     @SerialName("gap_trend") val gapTrend: Double? = null,
     @SerialName("sigma_ratio") val sigmaRatio: Double? = null,

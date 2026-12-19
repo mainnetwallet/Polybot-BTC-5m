@@ -332,3 +332,13 @@ def test_default_stop_loss_is_15_percent_below_the_buy_price():
     assert exit_reason(0.79, 0.92, cfg) is None
     assert exit_reason(0.782, 0.92, cfg) == "STOP_LOSS"
     assert exit_reason(0.50, 0.92, cfg) == "STOP_LOSS"
+
+
+def test_guard_metrics_tell_how_much_gap_min_z_needs():
+    # z = gap / (sigma * sqrt(seconds_left)) >= min_z  <=>  gap >= min_z * sigma * sqrt(seconds_left)
+    btc = BtcView(gap_usd=6, sigma=2.0, sigma_ratio=1.0, gap_trend=0.0)  # z = 6 / (2 * 5) = 0.6
+    decision = run(flat(0.92), AutoTradeConfig(min_z=0.8, min_gap_usd=0, gap_trend_guard_enabled=False), btc=btc, seconds_left=25)
+    assert decision.reason == "Z_TOO_LOW"
+    assert decision.metrics["UP"]["z_gap_needed"] == pytest.approx(0.8 * 2.0 * 5.0)  # 8 USD
+    off = run(flat(0.92), AutoTradeConfig(min_z=0, min_gap_usd=0, gap_trend_guard_enabled=False), btc=btc)
+    assert off.metrics["UP"]["z_gap_needed"] is None

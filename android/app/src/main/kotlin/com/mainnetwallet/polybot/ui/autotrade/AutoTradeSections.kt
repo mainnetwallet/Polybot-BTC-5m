@@ -116,25 +116,29 @@ private fun guardLines(m: AutoTradeSideMetrics, settings: Map<String, JsonElemen
         GuardLine(
             "BTC z-score",
             if (m.z == null) "no data" else Fmt.num(m.z, 2),
-            vetoed("Z_TOO_LOW") || vetoed("NO_BTC_DATA"),
-            if (minZ != null && minZ > 0) "min ${AutoTradeSpec.numText(minZ)}" else "off",
+            // only its own reasons: NO_BTC_DATA is shared with the other BTC guards, so it is judged by this row's own value
+            vetoed("Z_TOO_LOW") || (minZ != null && minZ > 0 && m.z == null),
+            if (minZ != null && minZ > 0) {
+                "min ${AutoTradeSpec.numText(minZ)}" +
+                    (if (m.zGapNeeded != null) " · needs gap ≥ ${Fmt.num(m.zGapNeeded, 1)} USD now" else "")
+            } else "off",
         ),
         GuardLine(
             "BTC gap",
             if (m.gap == null) "no data" else (if (m.gap > 0) "+" else "") + Fmt.num(m.gap, 2) + " USD",
-            vetoed("GAP_TOO_SMALL") || (minGap != null && minGap > 0 && vetoed("NO_BTC_DATA")),
+            vetoed("GAP_TOO_SMALL") || (minGap != null && minGap > 0 && m.gap == null),
             if (minGap != null && minGap > 0) "min ${AutoTradeSpec.numText(minGap)} USD in this side's favour" else "off",
         ),
         GuardLine(
             "Gap trend",
             if (m.gapTrend == null) "no data" else (if (m.gapTrend > 0) "+" else "") + Fmt.num(m.gapTrend, 2) + " USD",
-            vetoed("GAP_TREND_AGAINST") || (trendOn && vetoed("NO_BTC_DATA")),
+            vetoed("GAP_TREND_AGAINST") || (trendOn && m.gapTrend == null),
             if (trendOn) "${AutoTradeSpec.numText(trendLookback ?: 0.0)}s, min move ${AutoTradeSpec.numText(trendMinMove ?: 0.0)}" else "off",
         ),
         GuardLine(
             "BTC vol ratio",
             if (m.sigmaRatio == null) "—" else Fmt.num(m.sigmaRatio, 2),
-            vetoed("VOL_SPIKE"),
+            vetoed("VOL_SPIKE") || (spikeRatio != null && spikeRatio > 0 && m.sigmaRatio == null),
             if (spikeRatio != null && spikeRatio > 0) "spike at ${AutoTradeSpec.numText(spikeRatio)}" else "off",
         ),
         GuardLine(
