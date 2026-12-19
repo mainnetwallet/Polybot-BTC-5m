@@ -422,3 +422,29 @@ async def test_limit_read_that_races_a_booked_sale_is_read_again(monkeypatch):
     assert port.limit_reached(bot.autotrade_settings.get()) == "daily loss limit"
     await port.refresh_pnl()  # fresh now: no further read inside the 2 s cache
     assert len(calls) == 2
+
+
+async def test_old_daily_numbers_are_re_read_in_the_background_but_invalidated_ones_are_awaited(monkeypatch):
+    from app.autotrade.host import BotPort
+
+    market = make_market()
+    bot = _bot(market)
+    port = bot._autotrade_port
+    calls = []
+
+    def fake_read(mode, portfolio):
+        calls.append(1)
+        time.sleep(0.05)
+        return {"loss": 0.0, "win": 0.0, "losses": 0, "wins": 0, "floor": "f"}
+
+    monkeypatch.setattr(BotPort, "_read_ledger", staticmethod(fake_read))
+    await port.refresh_pnl()  # never read: awaited
+    assert len(calls) == 1
+    port._pnl_at -= 5.0  # numbers are now older than 2 s
+    await port.refresh_pnl()  # returns at once, the re-read runs behind the decision
+    assert len(calls) <= 1
+    await port._pnl_task
+    assert len(calls) == 2
+    port.invalidate()  # a sale was booked: the next buy must wait for the fresh read
+    await port.refresh_pnl()
+    assert len(calls) == 3

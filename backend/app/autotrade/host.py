@@ -31,6 +31,7 @@ BUY_RETRY_GAP_S = 1.0  # after a buy that did not go through: no hammering the e
 SELL_RETRY_GAP_S = 0.25  # after a sell that did not fill (rate limit, thin book)
 SELL_SLOW_GAP_S = 1.0  # ... and after SELL_FAST_ATTEMPTS failures in a row
 SELL_FAST_ATTEMPTS = 5
+BTC_CACHE_MS = 250  # the BTC inputs of a decision are at most this old
 
 
 class BotPort:
@@ -45,6 +46,7 @@ class BotPort:
         # bumped whenever the limit state must be judged again (a sale was booked, a reset, a new start): a read that
         # was already running then must not stamp its older numbers as fresh
         self._pnl_gen = 0
+        self._pnl_task: asyncio.Task | None = None
         self._global_halt: str | None = None
         self._btc: tuple[int, BtcView] | None = None
         self._next_buy_at = 0.0
@@ -156,9 +158,28 @@ class BotPort:
         return None
 
     async def refresh_pnl(self) -> None:
-        """Re-judge the daily loss / profit limits, at most every 2 s: Auto Trade's own and the global ones."""
+        """Re-judge the daily loss / profit limits, at most every 2 s: Auto Trade's own and the global ones.
+
+        Numbers that are merely 2 s old are re-read in the background, so the buy decision never waits for the two
+        database reads. Numbers that were never read, or that a sale / reset made stale (_pnl_at = 0), are still read
+        first: a buy right after a losing sale must see that loss."""
         if time.monotonic() - self._pnl_at < 2.0:
             return
+        if self._pnl_at > 0.0:
+            if self._pnl_task is None or self._pnl_task.done():
+                self._pnl_task = asyncio.create_task(self._refresh_pnl_background(), name="autotrade-pnl")
+            return
+        await self._read_pnl()
+
+    async def _refresh_pnl_background(self) -> None:
+        try:
+            await self._read_pnl()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("auto trade daily limit refresh failed")
+
+    async def _read_pnl(self) -> None:
         bot = self._bot
         main = bot.runtime.get()
         cfg = bot.autotrade_settings.get()
@@ -223,11 +244,13 @@ class BotPort:
 
     # -------------------------------------------------------------------- btc
     def btc(self, cfg: AutoTradeConfig) -> BtcView:
-        """BTC inputs of the live market (cached per second: the volatility maths walks the tick list)."""
+        """BTC inputs of the live market (cached per 0.25 s: the volatility maths walks the tick list).
+
+        A whole second was too coarse: the gap and its 5 s trend the buy is judged on were up to 1 s old."""
         bot = self._bot
         market = bot._market
         now_ms = int(time.time() * 1000)
-        if self._btc is not None and self._btc[0] == now_ms // 1000:
+        if self._btc is not None and self._btc[0] == now_ms // BTC_CACHE_MS:
             return self._btc[1]
         view = BtcView()
         try:
@@ -237,7 +260,7 @@ class BotPort:
             view = btc_view(ticks, now_ms, price, beat, cfg)
         except Exception:  # a BTC problem must never stop the trading loop: no data blocks the buy instead
             logger.exception("auto trade BTC inputs failed")
-        self._btc = (now_ms // 1000, view)
+        self._btc = (now_ms // BTC_CACHE_MS, view)
         return view
 
     # ----------------------------------------------------------------- orders
