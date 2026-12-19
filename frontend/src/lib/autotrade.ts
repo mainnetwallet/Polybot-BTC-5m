@@ -218,7 +218,7 @@ export const DEFAULTS: AutoTradeSettings = {
   calm_seconds: 3,
   calm_range: 0.02,
   max_spread: 0.05,
-  min_z: 0.8,
+  min_z: 0.4,
   vol_short_seconds: 20,
   vol_long_seconds: 120,
   vol_spike_ratio: 2,

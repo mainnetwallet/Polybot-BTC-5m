@@ -127,6 +127,11 @@ def test_btc_layers(btc, reason):
     assert run(flat(0.92), off, btc=btc).buy
 
 
+def test_min_z_defaults_to_0_4():
+    # 0.8 blocked almost every late-window buy: the 60 s TWAP barely moves near the end, but z assumes a raw random walk
+    assert AutoTradeConfig().min_z == 0.4
+
+
 def test_min_gap_defaults_to_30_dollars():
     assert AutoTradeConfig().min_gap_usd == 30
 

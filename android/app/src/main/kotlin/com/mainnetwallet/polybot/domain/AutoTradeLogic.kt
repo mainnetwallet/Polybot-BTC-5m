@@ -215,7 +215,7 @@ object AutoTradeSpec {
         "calm_seconds" to JsonPrimitive(3.0),
         "calm_range" to JsonPrimitive(0.02),
         "max_spread" to JsonPrimitive(0.05),
-        "min_z" to JsonPrimitive(0.8),
+        "min_z" to JsonPrimitive(0.4),
         "vol_short_seconds" to JsonPrimitive(20.0),
         "vol_long_seconds" to JsonPrimitive(120.0),
         "vol_spike_ratio" to JsonPrimitive(2.0),
