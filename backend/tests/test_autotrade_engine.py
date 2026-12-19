@@ -347,3 +347,8 @@ def test_guard_metrics_tell_how_much_gap_min_z_needs():
     assert decision.metrics["UP"]["z_gap_needed"] == pytest.approx(0.8 * 2.0 * 5.0)  # 8 USD
     off = run(flat(0.92), AutoTradeConfig(min_z=0, min_gap_usd=0, gap_trend_guard_enabled=False), btc=btc)
     assert off.metrics["UP"]["z_gap_needed"] is None
+
+
+def test_size_and_daily_limit_defaults():
+    cfg = AutoTradeConfig()
+    assert (cfg.trade_amount_usdc, cfg.max_daily_loss, cfg.daily_profit_target) == (1.0, 2.0, 5.0)

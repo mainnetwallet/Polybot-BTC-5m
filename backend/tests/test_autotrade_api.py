@@ -46,7 +46,7 @@ def test_settings_patch_validation_and_reset():
     assert client.patch("/api/autotrade/settings", json={"trade_amount_usdc": 3}).json()["trade_amount_usdc"] == 3
     for bad in ({"max_ask": 0.99}, {"entry_min_ask": 0.95}, {"feature_log_file": "x"}, {"nope": 1}, {}):
         assert client.patch("/api/autotrade/settings", json=bad).status_code == 400, bad
-    assert client.post("/api/autotrade/settings/reset").json()["trade_amount_usdc"] == 2
+    assert client.post("/api/autotrade/settings/reset").json()["trade_amount_usdc"] == 1
 
 
 async def test_sell_all_trades_decisions_and_analytics():

@@ -139,7 +139,7 @@ class AutoTradeLogicTest {
 
     @Test fun diffIgnoresEqualNumbersWrittenDifferently() {
         // "2.0" and "2" and "2.00" are the same number as the saved 2
-        assertTrue(AutoTradeSpec.diff(with("trade_amount_usdc" to "2.00"), AutoTradeSpec.defaults).isEmpty())
+        assertTrue(AutoTradeSpec.diff(with("trade_amount_usdc" to "1.00"), AutoTradeSpec.defaults).isEmpty())
         assertNull(AutoTradeSpec.diff(with("trade_amount_usdc" to ""), AutoTradeSpec.defaults)["trade_amount_usdc"])
     }
 }

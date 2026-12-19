@@ -260,9 +260,10 @@ async def test_stop_loss_sells_through_the_real_order_path():
 
 
 @pytest.mark.parametrize("exit_bid,buys_again", [(0.75, True), (0.40, False)])
-async def test_default_daily_loss_limit_of_1_usdc(exit_bid, buys_again):
+async def test_daily_loss_limit_turns_auto_trade_off_after_a_stop_loss(exit_bid, buys_again):
     market = make_market(remaining=90)
     bot = _bot(market)
+    bot.autotrade_settings._defaults.update(trade_amount_usdc=2.0, max_daily_loss=1.0)  # the sizes the numbers below fit
     await bot.start_autotrade()
     _quote(bot, market, 0.91, 0.90)
     await _step(bot, market)
@@ -286,6 +287,7 @@ async def test_daily_stop_loss_counts_losses_only_and_alerts_once():
     """3 wins of +1, then -0.30, a win, then -0.80: net is positive but the losses add up to 1.10 >= 1.00."""
     market = make_market()
     bot = _bot(market)
+    bot.autotrade_settings._defaults.update(max_daily_loss=1.0)
     sent = []
     bot._notify_telegram = lambda text, keyboard=None: sent.append(text)
     bot.autotrade.start()
@@ -308,6 +310,7 @@ async def test_daily_stop_loss_counts_losses_only_and_alerts_once():
 async def test_daily_stop_loss_wins_never_pay_losses_back():
     market = make_market()
     bot = _bot(market)
+    bot.autotrade_settings._defaults.update(max_daily_loss=1.0)
     bot.autotrade.start()
     _book_results(bot, -0.60, 5.0, -0.60)
     port = bot._autotrade_port
@@ -320,6 +323,7 @@ async def test_daily_stop_loss_wins_never_pay_losses_back():
 async def test_daily_reset_starts_a_new_loss_ledger():
     market = make_market()
     bot = _bot(market)
+    bot.autotrade_settings._defaults.update(max_daily_loss=1.0)
     bot.autotrade.start()
     _book_results(bot, -1.5)
     port = bot._autotrade_port
@@ -411,7 +415,7 @@ async def test_limit_read_that_races_a_booked_sale_is_read_again(monkeypatch):
         if len(calls) == 1:
             time.sleep(0.1)  # the sale is booked and the port invalidated while this read runs
             return {"loss": 0.0, "win": 0.0, "losses": 0, "wins": 0, "floor": "f"}
-        return {"loss": -1.5, "win": 0.0, "losses": 1, "wins": 0, "floor": "f"}
+        return {"loss": -2.5, "win": 0.0, "losses": 1, "wins": 0, "floor": "f"}
 
     monkeypatch.setattr(BotPort, "_read_ledger", staticmethod(fake_read))
     task = asyncio.create_task(port.refresh_pnl())
