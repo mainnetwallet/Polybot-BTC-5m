@@ -54,6 +54,12 @@ function rowsFor(m: AutoTradeSideMetrics, s: AutoTradeSettings | null): Row[] {
       note: s && s.min_z > 0 ? `min ${s.min_z}` : "off",
     },
     {
+      label: "BTC gap",
+      value: m.gap === null || m.gap === undefined ? "no data" : `${m.gap > 0 ? "+" : ""}${fmtNum(m.gap, 2)} USD`,
+      blocked: vetoed("GAP_TOO_SMALL") || (Boolean(s && s.min_gap_usd > 0) && vetoed("NO_BTC_DATA")),
+      note: s && s.min_gap_usd > 0 ? `min ${s.min_gap_usd} USD in this side's favour` : "off",
+    },
+    {
       label: "Gap trend",
       value: m.gap_trend === null || m.gap_trend === undefined ? "no data" : `${m.gap_trend > 0 ? "+" : ""}${fmtNum(m.gap_trend, 2)} USD`,
       blocked: vetoed("GAP_TREND_AGAINST") || (Boolean(s?.gap_trend_guard_enabled) && vetoed("NO_BTC_DATA")),

@@ -152,6 +152,7 @@ def evaluate_layers(state: MarketState, side: str, now: float, seconds_left: flo
 
     metrics = {"ask": ask, "bid": bid, "spread": spread, "path": round(path, 4), "er": round(er, 4), "swings": swings,
                "z": None if z is None else round(z, 3),
+               "gap": None if favourable is None else round(favourable, 2),  # BTC gap in this side's favour, USD
                "gap_trend": None if btc.gap_trend is None else round(btc.gap_trend, 4), "sigma_ratio": btc.sigma_ratio,
                "crash_until": me.crash_until, "jump_until": me.jump_until, "flip_until": flip_until}
     return behaviour, condition, metrics

@@ -81,6 +81,7 @@ private fun guardLines(m: AutoTradeSideMetrics, settings: Map<String, JsonElemen
     val minHistory = settings.number("min_history_seconds") ?: 0.0
     val maxSpread = settings.number("max_spread")
     val minZ = settings.number("min_z")
+    val minGap = settings.number("min_gap_usd")
     val spikeRatio = settings.number("vol_spike_ratio")
     val trendOn = (settings?.get("gap_trend_guard_enabled") as? JsonPrimitive)?.content == "true"
     val trendLookback = settings.number("gap_trend_lookback_seconds")
@@ -117,6 +118,12 @@ private fun guardLines(m: AutoTradeSideMetrics, settings: Map<String, JsonElemen
             if (m.z == null) "no data" else Fmt.num(m.z, 2),
             vetoed("Z_TOO_LOW") || vetoed("NO_BTC_DATA"),
             if (minZ != null && minZ > 0) "min ${AutoTradeSpec.numText(minZ)}" else "off",
+        ),
+        GuardLine(
+            "BTC gap",
+            if (m.gap == null) "no data" else (if (m.gap > 0) "+" else "") + Fmt.num(m.gap, 2) + " USD",
+            vetoed("GAP_TOO_SMALL") || (minGap != null && minGap > 0 && vetoed("NO_BTC_DATA")),
+            if (minGap != null && minGap > 0) "min ${AutoTradeSpec.numText(minGap)} USD in this side's favour" else "off",
         ),
         GuardLine(
             "Gap trend",

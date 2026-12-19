@@ -157,6 +157,16 @@ def test_gap_rule_is_side_aware_for_down():
     assert down(-30).reason == "OK_BUY"
 
 
+def test_guard_metrics_carry_the_gap_in_each_sides_favour():
+    # the guard panel shows this value next to the GAP_TOO_SMALL veto: positive = BTC on this side's side
+    btc = BtcView(gap_usd=42.5, sigma=0.01, sigma_ratio=1.0, gap_trend=0.0)
+    decision = run(flat(0.92), AutoTradeConfig(min_z=0), btc=btc)
+    assert decision.metrics["UP"]["gap"] == 42.5
+    assert decision.metrics["DOWN"]["gap"] == -42.5
+    none = run(flat(0.92), AutoTradeConfig(min_z=0, min_gap_usd=0, gap_trend_guard_enabled=False), btc=BtcView())
+    assert none.metrics["UP"]["gap"] is None
+
+
 def test_missing_btc_gap_blocks_and_gap_zero_switches_the_rule_off():
     only_gap = AutoTradeConfig(min_z=0, vol_spike_ratio=0, gap_trend_guard_enabled=False)
     assert run(flat(0.92), only_gap, btc=BtcView(sigma_ratio=1.0)).reason == "NO_BTC_DATA"
