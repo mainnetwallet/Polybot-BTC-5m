@@ -197,7 +197,7 @@ object AutoTradeSpec {
         "min_history_seconds" to JsonPrimitive(2.0),
         "gap_trend_guard_enabled" to JsonPrimitive(true),
         "gap_trend_lookback_seconds" to JsonPrimitive(5.0),
-        "gap_trend_min_move_usd" to JsonPrimitive(0.0),
+        "gap_trend_min_move_usd" to JsonPrimitive(2.0),
         "crash_guard_enabled" to JsonPrimitive(true),
         "crash_lookback_seconds" to JsonPrimitive(5.0),
         "crash_drop" to JsonPrimitive(0.1),

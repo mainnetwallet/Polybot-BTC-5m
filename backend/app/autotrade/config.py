@@ -49,7 +49,7 @@ class AutoTradeConfig(BaseModel):
     # of at most min_move (USD over the lookback) is ignored as noise; 0 = every adverse move is projected.
     gap_trend_guard_enabled: bool = True
     gap_trend_lookback_seconds: float = Field(5, gt=0, le=120)
-    gap_trend_min_move_usd: float = Field(0.0, ge=0, le=1_000_000)
+    gap_trend_min_move_usd: float = Field(2.0, ge=0, le=1_000_000)
 
     crash_guard_enabled: bool = True
     crash_lookback_seconds: float = Field(5, gt=0, le=120)

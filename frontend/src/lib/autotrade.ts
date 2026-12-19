@@ -200,7 +200,7 @@ export const DEFAULTS: AutoTradeSettings = {
   min_history_seconds: 2,
   gap_trend_guard_enabled: true,
   gap_trend_lookback_seconds: 5,
-  gap_trend_min_move_usd: 0,
+  gap_trend_min_move_usd: 2,
   crash_guard_enabled: true,
   crash_lookback_seconds: 5,
   crash_drop: 0.1,

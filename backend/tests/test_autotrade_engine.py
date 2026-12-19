@@ -175,7 +175,7 @@ def _trend_btc(trend, gap=80.0):
 
 def test_gap_trend_defaults():
     cfg = AutoTradeConfig()
-    assert (cfg.gap_trend_guard_enabled, cfg.gap_trend_lookback_seconds, cfg.gap_trend_min_move_usd) == (True, 5, 0)
+    assert (cfg.gap_trend_guard_enabled, cfg.gap_trend_lookback_seconds, cfg.gap_trend_min_move_usd) == (True, 5, 2)
 
 
 def test_up_is_blocked_when_the_projected_gap_crosses_and_bought_when_it_trends_up():
@@ -200,7 +200,7 @@ def test_a_big_cushion_ignores_a_small_adverse_trend():
 
 
 def test_a_thin_cushion_blocks_on_a_slight_adverse_trend():
-    cfg = AutoTradeConfig(min_z=0, vol_spike_ratio=0)  # min_gap_usd 30
+    cfg = AutoTradeConfig(min_z=0, vol_spike_ratio=0, gap_trend_min_move_usd=0)  # min_gap_usd 30
     assert run(flat(0.92), cfg, btc=_trend_btc(-1.0, gap=35.0)).reason == "GAP_TREND_AGAINST"  # 35 - 0.2 x 30 = 29
     assert run(flat(0.92), cfg, btc=_trend_btc(-0.5, gap=35.0)).buy  # 32
     assert run(flat(0.92), cfg, btc=_trend_btc(1.0, gap=35.0)).buy
