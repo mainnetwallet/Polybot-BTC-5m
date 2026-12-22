@@ -298,3 +298,17 @@ def test_old_saved_ticks_are_dropped(tmp_path):
     feed = BtcPriceFeed(Settings(btc_tick_history_file=str(path)))
     feed._load_history()
     assert [price for _, price in feed.recent_ticks()] == [71_000.0]
+
+
+def test_auth_frame_carries_the_chainlink_key_only_when_set():
+    creds = ("k", "s", "p")
+    assert "chainlink_api_key" not in json.loads(BtcPriceFeed._auth_frame(creds))
+    frame = json.loads(BtcPriceFeed._auth_frame(creds, "cl-user"))
+    assert frame["chainlink_api_key"] == "cl-user"
+    assert frame["auth"] == {"apiKey": "k", "secret": "s", "passphrase": "p"}
+
+
+def test_chainlink_key_required_error_explains_the_fix():
+    feed = BtcPriceFeed(Settings())
+    feed.handle_message(json.dumps({"op": "error", "channel": "price.crypto.twap", "code": "chainlink_key_required", "status": 4010}))
+    assert "CHAINLINK_API_KEY" in feed._last_error

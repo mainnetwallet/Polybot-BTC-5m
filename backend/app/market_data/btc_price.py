@@ -5,7 +5,8 @@ window end is >= the same TWAP at the window start (the "price to beat"); this h
 since 2026-08-14 (docs.polymarket.com changelog). The plain spot price is NOT what the site shows.
 Only official Polymarket data is used here, with no estimates:
   * current price  -> Chainlink BTC/USD 60s TWAP stream from Polymarket's PolyBolt live-data socket
-                      (channel ``price.crypto.twap``, filter ``btcusd`` / 60s; needs CLOB API credentials).
+                      (channel ``price.crypto.twap``, filter ``btcusd`` / 60s; needs CLOB API credentials plus a
+                      Chainlink Data Streams key, CHAINLINK_API_KEY).
                       The old RTDS socket no longer serves price topics (it answers "moved to PolyBolt").
   * price to beat  -> the event's ``eventMetadata.priceToBeat`` from the Gamma API (the value the
                       Polymarket event page displays)
@@ -362,6 +363,12 @@ class BtcPriceFeed:
             text = body.get("message") if isinstance(body, dict) else body
             self._last_error = f"server error {status}: {text}"
             return
+        if message.get("code") == "chainlink_key_required":
+            self._last_error = (
+                "PolyBolt needs a Chainlink API key for the BTC price feed: set CHAINLINK_API_KEY in .env "
+                "(the Username of your Chainlink Data Streams credentials, app.chain.link) and restart"
+            )
+            return
         if message.get("op") == "error" or message.get("error"):
             self._last_error = f"server error: {message.get('error') or message.get('message') or message}"
             return
@@ -405,9 +412,13 @@ class BtcPriceFeed:
         )
 
     @staticmethod
-    def _auth_frame(creds: tuple[str, str, str]) -> str:
+    def _auth_frame(creds: tuple[str, str, str], chainlink_key: str = "") -> str:
         key, secret, passphrase = creds
-        return json.dumps({"op": "auth", "auth": {"apiKey": key, "secret": secret, "passphrase": passphrase}})
+        frame: dict = {"op": "auth", "auth": {"apiKey": key, "secret": secret, "passphrase": passphrase}}
+        if chainlink_key:
+            # PolyBolt wants the Chainlink Data Streams key as a top-level field next to the CLOB credentials.
+            frame["chainlink_api_key"] = chainlink_key
+        return json.dumps(frame)
 
     def _derive_credentials(self) -> tuple[str, str, str]:
         from py_clob_client_v2 import ClobClient
@@ -469,7 +480,7 @@ class BtcPriceFeed:
                 continue
             try:
                 async with self._connect(mode) as ws:
-                    await ws.send(self._auth_frame(creds))
+                    await ws.send(self._auth_frame(creds, self._settings.chainlink_api_key.strip()))
                     await ws.send(self._subscribe_frame(mode))
                     self._connected = True
                     logger.info("btc price ws connected (mode %s)", mode)
