@@ -52,8 +52,6 @@ TICK_FLUSH_SECONDS = 5.0  # how often new ticks are appended to the history file
 OPEN_LOOKUP_RETRY_SECONDS = 1.0  # keeps asking until the official value is published
 WEB_OPEN_RECHECK_SECONDS = 5.0  # a website value is rechecked (Gamma first) this often
 WEB_SOURCE = "polymarket-web"
-WEB_PRICE_POLL_SECONDS = 2.0  # display-only live price while the stream has nothing
-WEB_PRICE_ERROR_BACKOFF_SECONDS = 10.0  # e.g. rate limited
 BROWSER_HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -96,8 +94,6 @@ class BtcPriceFeed:
         self._beat_error: str | None = None
         self._refusal: str | None = None  # why the server refused the current connection's subscription
         self._web_checked_at: dict[str, float] = {}
-        # (market_id, price, timestamp_ms) from the website's price history: shown on screen only, never traded on
-        self._web_price: tuple[str, float, int] | None = None
         self._running = False
         self._tasks: list[asyncio.Task] = []
         self._market: MarketInfo | None = None
@@ -141,7 +137,6 @@ class BtcPriceFeed:
         self._tasks = [
             asyncio.create_task(self._stream(), name="btc-price-ws"),
             asyncio.create_task(self._open_price_loop(), name="btc-open-price"),
-            asyncio.create_task(self._web_price_loop(), name="btc-web-price"),
         ]
 
     async def stop(self) -> None:
@@ -319,14 +314,6 @@ class BtcPriceFeed:
         now = _now_ms()
         price = latest[1] if latest else None
         age_ms = now - latest[0] if latest else None
-        source, connected, last_error = "chainlink-twap60", self._connected, self._last_error
-        web = self._web_price
-        if not self._stream_is_fresh() and market is not None and web is not None and web[0] == market.market_id:
-            price, age_ms, source, connected = web[1], now - web[2], WEB_SOURCE, True
-            last_error = (
-                "Price shown from polymarket.com (display only). Buy filters and auto trade need "
-                f"CHAINLINK_API_KEY. Stream: {self._last_error or 'no ticks'}"
-            )
         beat = self.price_to_beat(market)
         beat_price = beat[0] if beat else None
         diff = price - beat_price if price is not None and beat_price is not None else None
@@ -337,10 +324,10 @@ class BtcPriceFeed:
             "diff": diff,
             "age_ms": age_ms,
             "stale": age_ms is None or age_ms > STALE_AFTER_MS,
-            "connected": connected,
+            "connected": self._connected,
             "enabled": self._settings.btc_price_enabled,
-            "price_source": source,
-            "last_error": last_error,
+            "price_source": "chainlink-twap60",
+            "last_error": self._last_error,
             "ticks": self._messages,
             "reconnects": self._reconnects,
             "ws_mode": self._sub_mode,
@@ -593,7 +580,19 @@ class BtcPriceFeed:
             return None
         gamma_error = self._beat_error
         try:
-            data = await self._website_window(market, variant)
+            response = await self._http.get(
+                self._settings.crypto_price_api_url,
+                params={
+                    "symbol": "BTC",
+                    "eventStartTime": market.window_start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "variant": variant,
+                    "endDate": market.window_end.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "twapEnabled": "true",
+                    "twapLookbackSeconds": 60,
+                },
+            )
+            response.raise_for_status()
+            data = response.json()
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -604,61 +603,6 @@ class BtcPriceFeed:
             self._beat_error = f"{gamma_error}; website: no openPrice yet"
             return None
         return value, WEB_SOURCE
-
-    async def _website_window(self, market: MarketInfo, variant: str, endpoint: str = "crypto-price"):
-        assert self._http is not None
-        base = self._settings.crypto_price_api_url
-        response = await self._http.get(
-            base if endpoint == "crypto-price" else f"{base.rsplit('/', 1)[0]}/{endpoint}",
-            params={
-                "symbol": "BTC",
-                "eventStartTime": market.window_start.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "variant": variant,
-                "endDate": market.window_end.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "twapEnabled": "true",
-                "twapLookbackSeconds": 60,
-            },
-        )
-        response.raise_for_status()
-        return response.json()
-
-    def _stream_is_fresh(self) -> bool:
-        return self._latest is not None and _now_ms() - self._latest[0] <= STALE_AFTER_MS
-
-    async def _refresh_web_price(self, market: MarketInfo) -> bool:
-        """Read the running window's newest ``price-history`` point (False = request failed).
-
-        ``crypto-price`` keeps closePrice null until the window ends, so it cannot be used here.
-        """
-        variant = {300: "fiveminute", 900: "fifteen"}.get(int(market.duration_seconds))
-        if not variant or self._http is None:
-            return True
-        try:
-            data = await self._website_window(market, variant, "price-history")
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            logger.debug("website live price unavailable: %s", exc)
-            return False
-        points = []
-        for row in data if isinstance(data, list) else []:
-            if isinstance(row, dict):
-                ts_ms, price = _to_float(row.get("timestamp")), _to_float(row.get("value"))
-                if ts_ms is not None and price is not None:
-                    points.append((int(ts_ms), price))
-        if points:
-            ts_ms, price = max(points)
-            self._web_price = (market.market_id, price, ts_ms)  # age = age of the data itself
-        return True
-
-    async def _web_price_loop(self) -> None:
-        while self._running:
-            delay = WEB_PRICE_POLL_SECONDS
-            market = self._market
-            if market is not None and not self._stream_is_fresh():
-                if not await self._refresh_web_price(market):
-                    delay = WEB_PRICE_ERROR_BACKOFF_SECONDS
-            await asyncio.sleep(delay)
 
     async def _fetch_open_price_gamma(self, market: MarketInfo) -> tuple[float, str] | None:
         """``eventMetadata.priceToBeat`` of the event: the number the event page shows (TWAP60 at start)."""

@@ -325,29 +325,3 @@ def test_chainlink_key_required_error_explains_the_fix():
     feed = BtcPriceFeed(Settings())
     feed.handle_message(json.dumps({"op": "error", "channel": "price.crypto.twap", "code": "chainlink_key_required", "status": 4010}))
     assert "CHAINLINK_API_KEY" in feed._last_error
-
-
-async def test_website_history_price_is_shown_but_never_traded_on():
-    market = _market(datetime.now(timezone.utc).replace(microsecond=0, tzinfo=None))
-    feed = BtcPriceFeed(Settings())
-    feed._opens[market.market_id] = (70_000.0, "polymarket")
-    now_ms = int(time.time() * 1000)
-    feed._http = _FakeHttp({"price-history": [
-        {"timestamp": now_ms - 2_000, "value": 70_050.0}, {"timestamp": now_ms - 6_000, "value": 70_020.0},
-    ]})
-    await feed._refresh_web_price(market)
-
-    assert feed._http.calls[-1].endswith("/api/crypto/price-history")
-    snap = feed.snapshot(market)
-    assert snap["price"] == 70_050.0 and snap["diff"] == 50.0 and not snap["stale"]
-    assert snap["price_source"] == "polymarket-web" and "display only" in snap["last_error"]
-    assert feed.gap_inputs(market)[0] is None and feed.recent_ticks() == []  # trading still sees no price
-
-    # an old (cached) history is stale by its own timestamp
-    feed._http = _FakeHttp({"price-history": [{"timestamp": now_ms - 60_000, "value": 70_050.0}]})
-    await feed._refresh_web_price(market)
-    assert feed.snapshot(market)["stale"]
-
-    # the official stream wins as soon as it has a tick
-    feed.handle_message(_frame(int(time.time() * 1000), 70_060.0))
-    assert feed.snapshot(market)["price_source"] == "chainlink-twap60"
