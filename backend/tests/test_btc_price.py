@@ -325,3 +325,25 @@ def test_chainlink_key_required_error_explains_the_fix():
     feed = BtcPriceFeed(Settings())
     feed.handle_message(json.dumps({"op": "error", "channel": "price.crypto.twap", "code": "chainlink_key_required", "status": 4010}))
     assert "CHAINLINK_API_KEY" in feed._last_error
+
+
+async def test_website_close_price_is_shown_but_never_traded_on():
+    market = _market(datetime.now(timezone.utc).replace(microsecond=0, tzinfo=None))
+    feed = BtcPriceFeed(Settings())
+    feed._opens[market.market_id] = (70_000.0, "polymarket")
+    feed._http = _FakeHttp({"crypto-price": {"openPrice": 70_000.0, "closePrice": 70_050.0, "completed": False}})
+    await feed._refresh_web_price(market)
+
+    snap = feed.snapshot(market)
+    assert snap["price"] == 70_050.0 and snap["diff"] == 50.0 and not snap["stale"]
+    assert snap["price_source"] == "polymarket-web" and "display only" in snap["last_error"]
+    assert feed.gap_inputs(market)[0] is None and feed.recent_ticks() == []  # trading still sees no price
+
+    # a frozen (cached) answer ages into stale instead of looking live
+    feed._web_price = (market.market_id, 70_050.0, feed._web_price[2] - 60_000)
+    await feed._refresh_web_price(market)
+    assert feed.snapshot(market)["stale"]
+
+    # the official stream wins as soon as it has a tick
+    feed.handle_message(_frame(int(time.time() * 1000), 70_060.0))
+    assert feed.snapshot(market)["price_source"] == "chainlink-twap60"
