@@ -99,7 +99,7 @@ def test_polybolt_frames_and_errors():
     sub = json.loads(feed._subscribe_frame())
     assert sub["op"] == "subscribe"
     assert sub["subscriptions"] == [
-        {"channel": "price.crypto.twap", "filter": {"symbol": "btcusd", "window_seconds": 60}}
+        {"channel": "price.crypto.twap", "filter": {"symbol": "btcusd", "window_seconds": 60, "provider": "chainlink"}}
     ]
     auth = json.loads(feed._auth_frame(("k", "s", "p")))
     assert auth == {"op": "auth", "auth": {"apiKey": "k", "secret": "s", "passphrase": "p"}}
@@ -130,9 +130,11 @@ class _FakeHttp:
     def __init__(self, routes):
         self.routes = routes
         self.calls = []
+        self.params = []
 
     async def get(self, url, params=None):
         self.calls.append(url)
+        self.params.append(params)
         for key, data in self.routes.items():
             if key in url:
                 if isinstance(data, Exception):
@@ -168,23 +170,34 @@ async def test_price_to_beat_comes_from_gamma_event_metadata_first():
     feed._http = _FakeHttp({"/events": [{"markets": [{"eventMetadata": json.dumps({"priceToBeat": "70123.5"})}]}]})
     assert await feed._fetch_open_price(market) == (70_123.5, "polymarket")
 
-    # Gamma not published and no RTDS tick at the start (server started mid-window): missing, never the
-    # website's openPrice (that value differs from the official TWAP60 price to beat)
+    # Gamma not published yet: the website's openPrice, always asked for the 60 s TWAP series
     feed._http = _FakeHttp({"/events": [{"eventMetadata": {"priceToBeat": None}}], "crypto-price": {"openPrice": 70_222.0}})
-    assert await feed._fetch_open_price(market) is None
-    snap = feed.snapshot(market)
-    assert snap["price_to_beat"] is None and "gamma" in snap["price_to_beat_error"]
-    assert not any("crypto-price" in url for url in feed._http.calls)
+    assert await feed._fetch_open_price(market) == (70_222.0, "polymarket-web")
+    sent = feed._http.params[-1]
+    assert sent["twapEnabled"] == "true" and sent["twapLookbackSeconds"] == 60 and sent["variant"] == "fiveminute"
 
     feed._http = _FakeHttp({"/events": RuntimeError("down"), "crypto-price": RuntimeError("down")})
     assert await feed._fetch_open_price(market) is None
     assert "down" in feed.snapshot(market)["price_to_beat_error"]
 
 
+async def test_gamma_replaces_the_website_price_to_beat():
+    market = _market(datetime.now(timezone.utc).replace(microsecond=0, tzinfo=None))
+    feed = BtcPriceFeed(Settings())
+    feed._http = _FakeHttp({"/events": [{}], "crypto-price": {"openPrice": 70_222.0}})
+    await feed._refresh_open_price(market)
+    assert feed.price_to_beat(market) == (70_222.0, "polymarket-web")
+
+    feed._http = _FakeHttp({"/events": [{"eventMetadata": {"priceToBeat": 70_223.0}}]})
+    feed._web_checked_at.clear()  # the recheck interval has passed
+    await feed._refresh_open_price(market)
+    assert feed.price_to_beat(market) == (70_223.0, "polymarket")
+
+
 def test_current_price_stream_is_the_twap60_channel():
     sub = json.loads(BtcPriceFeed._subscribe_frame(0))["subscriptions"][0]
     assert sub["channel"] == "price.crypto.twap"
-    assert sub["filter"] == {"symbol": "btcusd", "window_seconds": 60}
+    assert sub["filter"] == {"symbol": "btcusd", "window_seconds": 60, "provider": "chainlink"}
     assert BtcPriceFeed(Settings()).snapshot(None)["price_source"] == "chainlink-twap60"
 
 
@@ -298,3 +311,17 @@ def test_old_saved_ticks_are_dropped(tmp_path):
     feed = BtcPriceFeed(Settings(btc_tick_history_file=str(path)))
     feed._load_history()
     assert [price for _, price in feed.recent_ticks()] == [71_000.0]
+
+
+def test_auth_frame_carries_the_chainlink_key_only_when_set():
+    creds = ("k", "s", "p")
+    assert "chainlink_api_key" not in json.loads(BtcPriceFeed._auth_frame(creds))
+    frame = json.loads(BtcPriceFeed._auth_frame(creds, "cl-user"))
+    assert frame["chainlink_api_key"] == "cl-user"
+    assert frame["auth"] == {"apiKey": "k", "secret": "s", "passphrase": "p"}
+
+
+def test_chainlink_key_required_error_explains_the_fix():
+    feed = BtcPriceFeed(Settings())
+    feed.handle_message(json.dumps({"op": "error", "channel": "price.crypto.twap", "code": "chainlink_key_required", "status": 4010}))
+    assert "CHAINLINK_API_KEY" in feed._last_error

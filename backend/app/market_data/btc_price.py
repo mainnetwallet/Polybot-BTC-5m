@@ -5,18 +5,16 @@ window end is >= the same TWAP at the window start (the "price to beat"); this h
 since 2026-08-14 (docs.polymarket.com changelog). The plain spot price is NOT what the site shows.
 Only official Polymarket data is used here, with no estimates:
   * current price  -> Chainlink BTC/USD 60s TWAP stream from Polymarket's PolyBolt live-data socket
-                      (channel ``price.crypto.twap``, filter ``btcusd`` / 60s; needs CLOB API credentials).
+                      (channel ``price.crypto.twap``, filter ``btcusd`` / 60s; needs CLOB API credentials plus a
+                      Chainlink Data Streams key, CHAINLINK_API_KEY).
                       The old RTDS socket no longer serves price topics (it answers "moved to PolyBolt").
-  * price to beat  -> the event's ``eventMetadata.priceToBeat`` from the Gamma API (the value the
-                      Polymarket event page displays)
-Gamma only publishes ``eventMetadata.priceToBeat`` some time AFTER a window starts (sometimes only
-after it closes), so on its own the dashboard shows no Price To Beat for the live window. The price to
-beat is by definition the same TWAP60 series at the window boundary, so while Gamma has not answered
-it is read from the stream tick stamped at the window start (same official Polymarket stream, never a
-spot/exchange price or an estimate); Gamma's value replaces it as soon as it is published. If the
-server starts mid-window the start tick was never seen, so the price to beat stays missing until Gamma
-publishes it (no website/spot "open price" is ever substituted).
-If neither is available it is shown as missing (reason in `last_error` / `price_to_beat_error`).
+  * price to beat  -> the event's ``eventMetadata.priceToBeat`` from the Gamma API; until that is
+                      published, ``openPrice`` of the endpoint the Polymarket website itself calls
+                      (``crypto-price`` with ``twapEnabled=true&twapLookbackSeconds=60``; no key needed).
+                      Without the TWAP parameters that endpoint returns a different, non-settlement price.
+Order of preference: Gamma, then the website value (rechecked until Gamma publishes), then the official
+TWAP60 stream tick stamped at the window start. Never a spot/exchange price or an estimate. If none is
+available the price to beat is shown as missing (reason in `price_to_beat_error`).
 
 Besides the dashboard, ``gap_inputs`` feeds the risk manager's price-gap rule (buy only when BTC is
 already ``min_price_gap_usd`` beyond the price to beat). It never raises; every failure degrades to
@@ -52,6 +50,8 @@ TREND_ANCHOR_RETRY_MS = 5_000  # a missing anchor tick (no history yet) is looke
 TICK_HISTORY = 7_300  # ~2 hours of one-per-second TWAP ticks: window-start lookups and the dashboard candle history
 TICK_FLUSH_SECONDS = 5.0  # how often new ticks are appended to the history file
 OPEN_LOOKUP_RETRY_SECONDS = 1.0  # keeps asking until the official value is published
+WEB_OPEN_RECHECK_SECONDS = 5.0  # a website value is rechecked (Gamma first) this often
+WEB_SOURCE = "polymarket-web"
 BROWSER_HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -66,7 +66,7 @@ BROWSER_HEADERS = {
 # Origin header, so a server/proxy quirk on one form cannot leave the price blank.
 _WS_VARIANT_COUNT = 2
 POLYBOLT_CHANNEL = "price.crypto.twap"  # Chainlink BTC/USD 60s TWAP, the series Polymarket settles on
-POLYBOLT_FILTER = {"symbol": "btcusd", "window_seconds": 60}
+POLYBOLT_FILTER = {"symbol": "btcusd", "window_seconds": 60, "provider": "chainlink"}  # provider is mandatory
 
 
 def _now_ms() -> int:
@@ -92,6 +92,8 @@ class BtcPriceFeed:
         self._creds: tuple[str, str, str] | None = None
         self._sub_mode = 0  # connection variant that last produced data
         self._beat_error: str | None = None
+        self._refusal: str | None = None  # why the server refused the current connection's subscription
+        self._web_checked_at: dict[str, float] = {}
         self._running = False
         self._tasks: list[asyncio.Task] = []
         self._market: MarketInfo | None = None
@@ -362,8 +364,16 @@ class BtcPriceFeed:
             text = body.get("message") if isinstance(body, dict) else body
             self._last_error = f"server error {status}: {text}"
             return
+        if message.get("code") == "chainlink_key_required":
+            self._last_error = self._refusal = (
+                "PolyBolt needs a Chainlink API key for the BTC price feed: set CHAINLINK_API_KEY in .env "
+                "(the Username of your Chainlink Data Streams credentials, app.chain.link) and restart"
+            )
+            return
         if message.get("op") == "error" or message.get("error"):
-            self._last_error = f"server error: {message.get('error') or message.get('message') or message}"
+            self._last_error = self._refusal = (
+                f"server error: {message.get('error') or message.get('message') or message.get('code') or message}"
+            )
             return
         # Only the Chainlink topic is ever subscribed, so the topic string is not checked: the
         # history batch can carry a different type/topic label than live updates.
@@ -405,9 +415,13 @@ class BtcPriceFeed:
         )
 
     @staticmethod
-    def _auth_frame(creds: tuple[str, str, str]) -> str:
+    def _auth_frame(creds: tuple[str, str, str], chainlink_key: str = "") -> str:
         key, secret, passphrase = creds
-        return json.dumps({"op": "auth", "auth": {"apiKey": key, "secret": secret, "passphrase": passphrase}})
+        frame: dict = {"op": "auth", "auth": {"apiKey": key, "secret": secret, "passphrase": passphrase}}
+        if chainlink_key:
+            # PolyBolt wants the Chainlink Data Streams key as a top-level field next to the CLOB credentials.
+            frame["chainlink_api_key"] = chainlink_key
+        return json.dumps(frame)
 
     def _derive_credentials(self) -> tuple[str, str, str]:
         from py_clob_client_v2 import ClobClient
@@ -468,8 +482,9 @@ class BtcPriceFeed:
                 await asyncio.sleep(15.0)  # do not hammer the API-key endpoint
                 continue
             try:
+                self._refusal = None
                 async with self._connect(mode) as ws:
-                    await ws.send(self._auth_frame(creds))
+                    await ws.send(self._auth_frame(creds, self._settings.chainlink_api_key.strip()))
                     await ws.send(self._subscribe_frame(mode))
                     self._connected = True
                     logger.info("btc price ws connected (mode %s)", mode)
@@ -502,7 +517,7 @@ class BtcPriceFeed:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                self._last_error = f"{type(exc).__name__}: {exc}"
+                self._last_error = self._refusal or f"{type(exc).__name__}: {exc}"
                 self._reconnects += 1
                 logger.warning("btc price ws error: %s", self._last_error)
                 if not got_tick:
@@ -521,29 +536,73 @@ class BtcPriceFeed:
         while self._running:
             self._market_changed.clear()  # before reading the market, so a change during the fetch is not lost
             market = self._market
-            if market is not None and market.market_id not in self._opens:
-                found = await self._fetch_open_price(market)
-                if found is not None:
-                    self._opens[market.market_id] = found
-                    self._trim_opens()
-                    self._beat_error = None
-                    logger.info("price to beat %s = %s", market.slug, found[0])
+            if market is not None:
+                await self._refresh_open_price(market)
             try:
                 await asyncio.wait_for(self._market_changed.wait(), timeout=OPEN_LOOKUP_RETRY_SECONDS)
             except (TimeoutError, asyncio.TimeoutError):
                 pass
 
-    async def _fetch_open_price(self, market: MarketInfo) -> tuple[float, str] | None:
-        """Official price to beat for this window (Gamma ``eventMetadata.priceToBeat``), else None.
+    async def _refresh_open_price(self, market: MarketInfo) -> None:
+        """Look up the price to beat; a website value stays under review until Gamma confirms it."""
+        known = self._opens.get(market.market_id)
+        if known is not None:
+            if known[1] != WEB_SOURCE:
+                return
+            if time.monotonic() - self._web_checked_at.get(market.market_id, 0.0) < WEB_OPEN_RECHECK_SECONDS:
+                return
+        found = await self._fetch_open_price(market)
+        self._web_checked_at = {market.market_id: time.monotonic()}
+        if found is None:
+            if known is not None:
+                self._beat_error = None  # the website value is still good
+            return
+        if known is not None and abs(known[0] - found[0]) > 0.01:
+            logger.warning("price to beat %s changed: %s (%s) -> %s (%s)", market.slug, *known, *found)
+        self._opens[market.market_id] = found
+        self._trim_opens()
+        self._beat_error = None
+        if found != known:
+            logger.info("price to beat %s = %s (%s)", market.slug, found[0], found[1])
 
-        The website's ``crypto-price`` openPrice is deliberately NOT used: it is not the TWAP60 value
-        Polymarket displays, so using it made the price to beat wrong when the server was started in the
-        middle of a window (no RTDS window-start tick seen). Until Gamma publishes, the price to beat is
-        shown as missing (and the price-gap rule fails closed) instead of showing a wrong number.
-        """
+    async def _fetch_open_price(self, market: MarketInfo) -> tuple[float, str] | None:
+        """Official price to beat for this window: Gamma, else the website's TWAP60 openPrice, else None."""
         if self._http is None:
             return None
-        return await self._fetch_open_price_gamma(market)
+        found = await self._fetch_open_price_gamma(market)
+        return found if found is not None else await self._fetch_open_price_website(market)
+
+    async def _fetch_open_price_website(self, market: MarketInfo) -> tuple[float, str] | None:
+        """``openPrice`` from the endpoint the event page calls, asked for the 60 s TWAP series."""
+        assert self._http is not None
+        variant = {300: "fiveminute", 900: "fifteen"}.get(int(market.duration_seconds))
+        if not variant:
+            return None
+        gamma_error = self._beat_error
+        try:
+            response = await self._http.get(
+                self._settings.crypto_price_api_url,
+                params={
+                    "symbol": "BTC",
+                    "eventStartTime": market.window_start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "variant": variant,
+                    "endDate": market.window_end.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "twapEnabled": "true",
+                    "twapLookbackSeconds": 60,
+                },
+            )
+            response.raise_for_status()
+            data = response.json()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self._beat_error = f"{gamma_error}; website: {type(exc).__name__}: {exc}"
+            return None
+        value = _to_float(data.get("openPrice")) if isinstance(data, dict) else None
+        if value is None:
+            self._beat_error = f"{gamma_error}; website: no openPrice yet"
+            return None
+        return value, WEB_SOURCE
 
     async def _fetch_open_price_gamma(self, market: MarketInfo) -> tuple[float, str] | None:
         """``eventMetadata.priceToBeat`` of the event: the number the event page shows (TWAP60 at start)."""

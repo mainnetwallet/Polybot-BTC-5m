@@ -12,6 +12,7 @@ import asyncio
 import json
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
@@ -20,6 +21,7 @@ import httpx  # noqa: E402
 
 from app.config.settings import Settings  # noqa: E402
 from app.market_data.btc_price import BROWSER_HEADERS, BtcPriceFeed  # noqa: E402
+from app.market_discovery.types import MarketInfo  # noqa: E402
 
 
 async def check_gamma(settings: Settings) -> None:
@@ -37,6 +39,28 @@ async def check_gamma(settings: Settings) -> None:
             print(f"  ERROR {type(exc).__name__}: {exc}")
 
 
+async def compare_price_to_beat(settings: Settings, windows: int = 6) -> None:
+    """Website openPrice next to Gamma's priceToBeat for recent windows: the two should be equal."""
+    now = int(time.time())
+    feed = BtcPriceFeed(settings)
+    print("== price to beat: website vs gamma")
+    async with httpx.AsyncClient(timeout=8, headers=BROWSER_HEADERS, follow_redirects=True) as http:
+        feed._http = http
+        for back in range(windows):
+            start = now - now % 300 - back * 300
+            slug = f"{settings.event_slug_prefix}-{start}"
+            began = datetime.fromtimestamp(start, timezone.utc).replace(tzinfo=None)
+            market = MarketInfo(
+                market_id=slug, slug=slug, event_slug=slug, series_id="", window_start=began,
+                window_end=began + timedelta(seconds=300), up_token_id="", down_token_id="",
+            )
+            gamma = await feed._fetch_open_price_gamma(market)
+            web = await feed._fetch_open_price_website(market)
+            print(f"  {slug}  website={web[0] if web else None}  gamma={gamma[0] if gamma else None}")
+            if web is None:
+                print(f"    reason: {feed._beat_error}")
+
+
 async def check_ws(settings: Settings, mode: int, seconds: float = 10.0) -> None:
     feed = BtcPriceFeed(settings)
     print(f"== PolyBolt {settings.polybolt_ws_url} mode {mode} (origin={mode % 2 == 1})")
@@ -44,7 +68,7 @@ async def check_ws(settings: Settings, mode: int, seconds: float = 10.0) -> None
         creds = await feed._credentials()
         print("  credentials: ok")
         async with feed._connect(mode) as ws:
-            await ws.send(feed._auth_frame(creds))
+            await ws.send(feed._auth_frame(creds, settings.chainlink_api_key.strip()))
             await ws.send(feed._subscribe_frame(mode))
             end = time.monotonic() + seconds
             shown = 0
@@ -66,6 +90,7 @@ async def check_ws(settings: Settings, mode: int, seconds: float = 10.0) -> None
 async def main() -> None:
     settings = Settings()
     await check_gamma(settings)
+    await compare_price_to_beat(settings)
     for mode in range(2):
         await check_ws(settings, mode)
 
