@@ -327,20 +327,24 @@ def test_chainlink_key_required_error_explains_the_fix():
     assert "CHAINLINK_API_KEY" in feed._last_error
 
 
-async def test_website_close_price_is_shown_but_never_traded_on():
+async def test_website_history_price_is_shown_but_never_traded_on():
     market = _market(datetime.now(timezone.utc).replace(microsecond=0, tzinfo=None))
     feed = BtcPriceFeed(Settings())
     feed._opens[market.market_id] = (70_000.0, "polymarket")
-    feed._http = _FakeHttp({"crypto-price": {"openPrice": 70_000.0, "closePrice": 70_050.0, "completed": False}})
+    now_ms = int(time.time() * 1000)
+    feed._http = _FakeHttp({"price-history": [
+        {"timestamp": now_ms - 2_000, "value": 70_050.0}, {"timestamp": now_ms - 6_000, "value": 70_020.0},
+    ]})
     await feed._refresh_web_price(market)
 
+    assert feed._http.calls[-1].endswith("/api/crypto/price-history")
     snap = feed.snapshot(market)
     assert snap["price"] == 70_050.0 and snap["diff"] == 50.0 and not snap["stale"]
     assert snap["price_source"] == "polymarket-web" and "display only" in snap["last_error"]
     assert feed.gap_inputs(market)[0] is None and feed.recent_ticks() == []  # trading still sees no price
 
-    # a frozen (cached) answer ages into stale instead of looking live
-    feed._web_price = (market.market_id, 70_050.0, feed._web_price[2] - 60_000)
+    # an old (cached) history is stale by its own timestamp
+    feed._http = _FakeHttp({"price-history": [{"timestamp": now_ms - 60_000, "value": 70_050.0}]})
     await feed._refresh_web_price(market)
     assert feed.snapshot(market)["stale"]
 

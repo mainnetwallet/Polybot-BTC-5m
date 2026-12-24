@@ -62,7 +62,7 @@ async def compare_price_to_beat(settings: Settings, windows: int = 6) -> None:
 
 
 async def watch_live_price(settings: Settings, samples: int = 8) -> None:
-    """closePrice of the running window every 2 s: it must move, and match the event page."""
+    """Newest price-history point of the running window every 2 s, with its age."""
     start = int(time.time()) // 300 * 300
     began = datetime.fromtimestamp(start, timezone.utc)
     iso = "%Y-%m-%dT%H:%M:%SZ"
@@ -70,12 +70,14 @@ async def watch_live_price(settings: Settings, samples: int = 8) -> None:
         "symbol": "BTC", "eventStartTime": began.strftime(iso), "variant": "fiveminute",
         "endDate": (began + timedelta(seconds=300)).strftime(iso), "twapEnabled": "true", "twapLookbackSeconds": 60,
     }
-    print("== live price (website closePrice)")
+    print("== live price (website price-history)")
     async with httpx.AsyncClient(timeout=8, headers=BROWSER_HEADERS, follow_redirects=True) as http:
         for _ in range(samples):
             try:
-                r = await http.get(settings.crypto_price_api_url, params=params)
-                print(f"  {time.strftime('%H:%M:%S')}  HTTP {r.status_code}  {r.text[:200]}")
+                r = await http.get(f"{settings.crypto_price_api_url.rsplit('/', 1)[0]}/price-history", params=params)
+                last = max(r.json(), key=lambda row: row["timestamp"])
+                age = time.time() - last["timestamp"] / 1000
+                print(f"  {time.strftime('%H:%M:%S')}  HTTP {r.status_code}  price={last['value']}  age={age:.1f}s")
             except Exception as exc:
                 print(f"  ERROR {type(exc).__name__}: {exc}")
             await asyncio.sleep(2)

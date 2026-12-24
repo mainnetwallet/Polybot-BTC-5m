@@ -52,7 +52,7 @@ TICK_FLUSH_SECONDS = 5.0  # how often new ticks are appended to the history file
 OPEN_LOOKUP_RETRY_SECONDS = 1.0  # keeps asking until the official value is published
 WEB_OPEN_RECHECK_SECONDS = 5.0  # a website value is rechecked (Gamma first) this often
 WEB_SOURCE = "polymarket-web"
-WEB_PRICE_POLL_SECONDS = 1.0  # display-only live price while the stream has nothing
+WEB_PRICE_POLL_SECONDS = 2.0  # display-only live price while the stream has nothing
 WEB_PRICE_ERROR_BACKOFF_SECONDS = 10.0  # e.g. rate limited
 BROWSER_HEADERS = {
     "User-Agent": (
@@ -96,7 +96,7 @@ class BtcPriceFeed:
         self._beat_error: str | None = None
         self._refusal: str | None = None  # why the server refused the current connection's subscription
         self._web_checked_at: dict[str, float] = {}
-        # (market_id, price, changed_at_ms) from the website endpoint: shown on screen only, never traded on
+        # (market_id, price, timestamp_ms) from the website's price history: shown on screen only, never traded on
         self._web_price: tuple[str, float, int] | None = None
         self._running = False
         self._tasks: list[asyncio.Task] = []
@@ -605,10 +605,11 @@ class BtcPriceFeed:
             return None
         return value, WEB_SOURCE
 
-    async def _website_window(self, market: MarketInfo, variant: str):
+    async def _website_window(self, market: MarketInfo, variant: str, endpoint: str = "crypto-price"):
         assert self._http is not None
+        base = self._settings.crypto_price_api_url
         response = await self._http.get(
-            self._settings.crypto_price_api_url,
+            base if endpoint == "crypto-price" else f"{base.rsplit('/', 1)[0]}/{endpoint}",
             params={
                 "symbol": "BTC",
                 "eventStartTime": market.window_start.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -625,25 +626,29 @@ class BtcPriceFeed:
         return self._latest is not None and _now_ms() - self._latest[0] <= STALE_AFTER_MS
 
     async def _refresh_web_price(self, market: MarketInfo) -> bool:
-        """Read the running window's closePrice (False = request failed)."""
+        """Read the running window's newest ``price-history`` point (False = request failed).
+
+        ``crypto-price`` keeps closePrice null until the window ends, so it cannot be used here.
+        """
         variant = {300: "fiveminute", 900: "fifteen"}.get(int(market.duration_seconds))
         if not variant or self._http is None:
             return True
         try:
-            data = await self._website_window(market, variant)
+            data = await self._website_window(market, variant, "price-history")
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             logger.debug("website live price unavailable: %s", exc)
             return False
-        if not isinstance(data, dict) or data.get("completed"):
-            return True
-        price = _to_float(data.get("closePrice"))
-        if price is None:
-            return True
-        # the age counts from the last CHANGE, so a cached, frozen answer turns stale
-        if self._web_price is None or self._web_price[:2] != (market.market_id, price):
-            self._web_price = (market.market_id, price, _now_ms())
+        points = []
+        for row in data if isinstance(data, list) else []:
+            if isinstance(row, dict):
+                ts_ms, price = _to_float(row.get("timestamp")), _to_float(row.get("value"))
+                if ts_ms is not None and price is not None:
+                    points.append((int(ts_ms), price))
+        if points:
+            ts_ms, price = max(points)
+            self._web_price = (market.market_id, price, ts_ms)  # age = age of the data itself
         return True
 
     async def _web_price_loop(self) -> None:
