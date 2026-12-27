@@ -2,6 +2,7 @@ package com.mainnetwallet.polybot.ui.overview
 
 import android.annotation.SuppressLint
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -19,7 +20,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
@@ -65,17 +66,24 @@ fun PolymarketPriceCard(modifier: Modifier = Modifier) {
             start = windowStart()
         }
     }
-    // A new window gets a fresh WebView, so the previous round's price is never left on screen.
-    key(start) {
+    // One WebView is kept, so connections and cache carry over; each new window only changes its address.
+    run {
         var web by remember { mutableStateOf<WebView?>(null) }
         var progress by remember { mutableIntStateOf(0) }
         var found by remember { mutableStateOf(false) }
         var top by remember { mutableFloatStateOf(200f) }
         var error by remember { mutableStateOf<String?>(null) }
-        LaunchedEffect(web) {
+        LaunchedEffect(web, start) {
             val view = web ?: return@LaunchedEffect
+            found = false
+            error = null
+            progress = 0
+            view.loadUrl("https://polymarket.com/event/btc-updown-5m-$start")
+            var ticks = 0
             while (true) {
                 delay(500)
+                // Still loading after 30 seconds: try once more.
+                if (++ticks == 60 && progress < 100) view.reload()
                 view.evaluateJavascript(FIND_JS) { result ->
                     val y = result?.toFloatOrNull() ?: -1f
                     found = y >= 0f
@@ -91,7 +99,8 @@ fun PolymarketPriceCard(modifier: Modifier = Modifier) {
         }
         Column(modifier.fillMaxWidth()) {
             AndroidView(
-                modifier = Modifier.fillMaxWidth().height(if (full) FULL_DP.dp else STRIP_DP.dp),
+                // The page is taller than the card: without both clips it draws over the cards around it.
+                modifier = Modifier.fillMaxWidth().height(if (full) FULL_DP.dp else STRIP_DP.dp).clipToBounds(),
                 factory = { context ->
                     val page = WebView(context).apply {
                         settings.javaScriptEnabled = true
@@ -114,11 +123,12 @@ fun PolymarketPriceCard(modifier: Modifier = Modifier) {
                                 if (request.isForMainFrame) error = "Polymarket returned HTTP ${response.statusCode}"
                             }
                         }
-                        loadUrl("https://polymarket.com/event/btc-updown-5m-$start")
                         web = this
                     }
                     val height = (PAGE_HEIGHT_DP * context.resources.displayMetrics.density).toInt()
                     FrameLayout(context).apply {
+                        outlineProvider = ViewOutlineProvider.BOUNDS
+                        clipToOutline = true
                         addView(page, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height))
                     }
                 },
