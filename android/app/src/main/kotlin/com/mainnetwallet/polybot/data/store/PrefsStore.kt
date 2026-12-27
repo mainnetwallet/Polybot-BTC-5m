@@ -27,6 +27,9 @@ internal fun parseTapMinAsk(raw: String?): Double? =
 
 enum class ThemeMode { SYSTEM, DARK, LIGHT }
 
+/** Who loads Polymarket's price row: the server (pictures of it) or this phone (the website itself). */
+enum class PriceSource { SERVER, PHONE }
+
 /** Everything the app remembers between launches. [token] is decrypted on read. */
 data class AppPrefs(
     val pcUrl: String = "",
@@ -46,6 +49,7 @@ data class AppPrefs(
     val tapEnabled: Boolean = false,
     /** Lowest share price a one-tap buy is allowed at (0 to 0.99, 0 = none); null = not set, the server's 40 cents. */
     val tapMinAsk: Double? = null,
+    val priceSource: PriceSource = PriceSource.SERVER,
 ) {
     val isConfigured: Boolean get() = pcUrl.isNotBlank() && token.isNotBlank()
 }
@@ -65,6 +69,7 @@ class PrefsStore(private val context: Context) {
         val tapExpanded = booleanPreferencesKey("tap_expanded")
         val tapEnabled = booleanPreferencesKey("tap_enabled")
         val tapMinAsk = stringPreferencesKey("tap_min_ask")
+        val priceSource = stringPreferencesKey("price_source")
     }
 
     val prefs: Flow<AppPrefs> = context.polyDataStore.data
@@ -85,6 +90,8 @@ class PrefsStore(private val context: Context) {
                 tapExpanded = p[Keys.tapExpanded] ?: true,
                 tapEnabled = p[Keys.tapEnabled] ?: false,
                 tapMinAsk = parseTapMinAsk(p[Keys.tapMinAsk]),
+                priceSource = p[Keys.priceSource]?.let { name -> PriceSource.entries.firstOrNull { it.name == name } }
+                    ?: PriceSource.SERVER,
             )
         }
 
@@ -112,6 +119,10 @@ class PrefsStore(private val context: Context) {
 
     suspend fun setTheme(mode: ThemeMode) {
         context.polyDataStore.edit { it[Keys.theme] = mode.name }
+    }
+
+    suspend fun setPriceSource(source: PriceSource) {
+        context.polyDataStore.edit { it[Keys.priceSource] = source.name }
     }
 
     suspend fun setHaptics(enabled: Boolean) {

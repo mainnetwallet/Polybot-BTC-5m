@@ -65,6 +65,7 @@ import com.mainnetwallet.polybot.BuildConfig
 import com.mainnetwallet.polybot.data.ActionResult
 import com.mainnetwallet.polybot.data.net.FeedState
 import com.mainnetwallet.polybot.data.net.UrlUtils
+import com.mainnetwallet.polybot.data.store.PriceSource
 import com.mainnetwallet.polybot.data.store.ThemeMode
 import com.mainnetwallet.polybot.domain.SettingGroup
 import com.mainnetwallet.polybot.domain.SettingSection
@@ -166,6 +167,8 @@ fun SettingsHome(
             GroupHeader("Preferences", caption = "Stored on this phone only.")
             SettingsCard {
                 AppearanceRow(mode = p.themeMode, onSelect = { scope.launch { graph.prefsStore.setTheme(it) } })
+                RowDivider()
+                PriceSourceRow(source = p.priceSource, onSelect = { scope.launch { graph.prefsStore.setPriceSource(it) } })
                 RowDivider()
                 SettingsToggleRow(
                     icon = Icons.Filled.TouchApp,
@@ -776,6 +779,34 @@ private fun AppearanceRow(mode: ThemeMode, onSelect: (ThemeMode) -> Unit) {
             labels = modes.map { themeLabel(it) },
             selected = modes.indexOf(mode).coerceAtLeast(0),
             onSelect = { onSelect(modes[it]) },
+        )
+    }
+}
+
+@Composable
+private fun PriceSourceRow(source: PriceSource, onSelect: (PriceSource) -> Unit) {
+    val sources = PriceSource.entries
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Space.lg, vertical = Space.md),
+        verticalArrangement = Arrangement.spacedBy(Space.md),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+            IconBadge(Icons.Filled.TrendingUp, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer, size = 38.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Price view", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                Text(
+                    "Server: pictures from the VPS. Phone: this phone opens polymarket.com itself.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        SegmentedTabs(
+            labels = sources.map { if (it == PriceSource.SERVER) "Server (VPS)" else "Phone" },
+            selected = sources.indexOf(source),
+            onSelect = { onSelect(sources[it]) },
         )
     }
 }

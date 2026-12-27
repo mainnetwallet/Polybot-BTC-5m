@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mainnetwallet.polybot.data.ActionResult
 import com.mainnetwallet.polybot.data.TAP_IGNORED
 import com.mainnetwallet.polybot.data.store.DEFAULT_TAP_AMOUNTS
+import com.mainnetwallet.polybot.data.store.PriceSource
 import com.mainnetwallet.polybot.ui.LocalGraph
 import com.mainnetwallet.polybot.ui.LocalUi
 import com.mainnetwallet.polybot.ui.components.SkeletonCard
@@ -115,7 +116,11 @@ fun OverviewScreen(modifier: Modifier = Modifier) {
                     },
                 )
                 HeroCard(snap.market, snap.btc, history.btc, snap.account, snap.strategy.inWindow, snap.strategy, marketEndMs)
-                PriceViewCard(graph.priceStream)
+                when (prefs?.priceSource) {
+                    PriceSource.PHONE -> PolymarketPriceCard()
+                    PriceSource.SERVER -> PriceViewCard(graph.priceStream)
+                    null -> Unit // settings not read yet: do not start the server's browser for nothing
+                }
                 TapBuyCard(
                     // a little air above the one-tap box so it sits lower, not glued to the hero card
                     modifier = Modifier.padding(top = 14.dp),
