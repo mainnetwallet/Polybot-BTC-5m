@@ -1,6 +1,7 @@
 package com.mainnetwallet.polybot.ui.overview
 
 import android.annotation.SuppressLint
+import android.graphics.Color
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -22,7 +23,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,10 +41,15 @@ private fun windowStart(): Long = System.currentTimeMillis() / 1000 / WINDOW_SEC
 
 // The WebView keeps a full page height; a native frame shows only a strip of it (or a taller one when opened).
 private const val PAGE_HEIGHT_DP = 900
-private const val STRIP_DP = 96
+private const val STRIP_DP = 60
+// Height of the row itself (label and price): the strip leaves the same space above and below it.
+private const val ROW_DP = 42
 private const val FULL_DP = 480
 
-/** Where the visible "Price To Beat" label is in the view (CSS px, which equal dp), or null while it is not there. */
+/**
+ * [top, left, right, red, green, blue] of the visible price row: its place in the view (CSS px, which equal dp)
+ * and the page colour behind it. null while the "Price To Beat" label is not there.
+ */
 private const val FIND_JS = """
 (function () {
   if (!document.body) return null;
@@ -59,8 +64,33 @@ private const val FIND_JS = """
   var walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (walk.nextNode()) {
     if (walk.currentNode.nodeValue.trim().toLowerCase() !== 'price to beat') continue;
-    var r = walk.currentNode.parentElement.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0) return r.top;
+    var label = walk.currentNode.parentElement;
+    var r = label.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) continue;
+    // The row ends with the current price: measure what stands level with the label and the price under it.
+    var row = label;
+    while (row.parentElement && row.textContent.toLowerCase().indexOf('current price') < 0) row = row.parentElement;
+    var left = r.left, right = r.right;
+    var take = function (b) {
+      if (b.width > 0 && b.top >= r.top - 8 && b.top < r.top + 40) {
+        left = Math.min(left, b.left);
+        right = Math.max(right, b.right);
+      }
+    };
+    var texts = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    var range = document.createRange();
+    while (texts.nextNode()) {
+      if (!texts.currentNode.nodeValue.trim()) continue;
+      range.selectNodeContents(texts.currentNode);
+      take(range.getBoundingClientRect());
+    }
+    row.querySelectorAll('number-flow-react, number-flow').forEach(function (f) { take(f.getBoundingClientRect()); });
+    var color = [0, 0, 0];
+    for (var e = label; e; e = e.parentElement) {
+      var c = getComputedStyle(e).backgroundColor.match(/[\d.]+/g);
+      if (c && (c.length < 4 || Number(c[3]) > 0.5)) { color = c.slice(0, 3).map(Number); break; }
+    }
+    return [r.top, left, right].concat(color);
   }
   return null;
 })()
@@ -77,7 +107,7 @@ fun PolymarketPriceCard(modifier: Modifier = Modifier) {
     var full by remember { mutableStateOf(false) }
     var web by remember { mutableStateOf<WebView?>(null) }
     var found by remember { mutableStateOf(false) }
-    var top by remember { mutableFloatStateOf(200f) }
+    var row by remember { mutableStateOf<List<Float>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableLongStateOf(0L) }
 
@@ -97,9 +127,9 @@ fun PolymarketPriceCard(modifier: Modifier = Modifier) {
         while (true) {
             delay(500)
             view.evaluateJavascript(FIND_JS) { result ->
-                val y = result?.toFloatOrNull()
-                found = y != null
-                if (y != null) top = y
+                val values = result?.removeSurrounding("[", "]")?.split(",")?.mapNotNull { it.toFloatOrNull() }
+                found = values?.size == 6
+                if (found) row = values
             }
             if (++ticks == 40 && !found) error = "price not found after 20 seconds"
         }
@@ -120,7 +150,9 @@ fun PolymarketPriceCard(modifier: Modifier = Modifier) {
             return@Column
         }
         val shownDp = if (full) FULL_DP else STRIP_DP
-        val shift = (top - if (full) 150f else 12f).coerceIn(0f, (PAGE_HEIGHT_DP - shownDp).toFloat())
+        val top = row?.get(0) ?: 200f
+        val margin = if (full) 150f else (STRIP_DP - ROW_DP) / 2f
+        val shift = (top - margin).coerceIn(0f, (PAGE_HEIGHT_DP - shownDp).toFloat())
         AndroidView(
             // The page is taller than the card: without both clips it draws over the cards around it.
             modifier = Modifier.fillMaxWidth().height(shownDp.dp).clipToBounds(),
@@ -159,7 +191,16 @@ fun PolymarketPriceCard(modifier: Modifier = Modifier) {
             },
             update = { frame ->
                 val view = frame.getChildAt(0) as WebView
-                view.translationY = -shift * frame.resources.displayMetrics.density
+                val density = frame.resources.displayMetrics.density
+                view.translationY = -shift * density
+                // Cropped: move the row to the middle, and paint the gap it leaves in the page's own colour.
+                val place = row
+                view.translationX = if (full || place == null || view.width == 0) {
+                    0f
+                } else {
+                    ((view.width / density - (place[2] - place[1])) / 2f - place[1]) * density
+                }
+                if (place != null) frame.setBackgroundColor(Color.rgb(place[3].toInt(), place[4].toInt(), place[5].toInt()))
                 val touchable = full
                 view.setOnTouchListener { v, event ->
                     // Open: the page gets the finger, not the screen's scrolling. Cropped: touches are ignored.
@@ -181,12 +222,12 @@ fun PolymarketPriceCard(modifier: Modifier = Modifier) {
                 modifier = Modifier.clickable {
                     if (full) web?.evaluateJavascript("window.scrollTo(0, 0)", null)
                     full = !full
-                }.padding(8.dp),
+                }.padding(horizontal = 8.dp, vertical = 2.dp),
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
                 "Reload",
-                modifier = Modifier.clickable { reload++ }.padding(8.dp),
+                modifier = Modifier.clickable { reload++ }.padding(horizontal = 8.dp, vertical = 2.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
             )
