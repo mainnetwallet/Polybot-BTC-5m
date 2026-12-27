@@ -2,16 +2,18 @@ package com.mainnetwallet.polybot.ui.overview
 
 import android.annotation.SuppressLint
 import android.view.ViewGroup
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.layout.Box
+import android.widget.FrameLayout
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,14 +21,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
@@ -35,9 +35,10 @@ private const val WINDOW_SECONDS = 300L
 
 private fun windowStart(): Long = System.currentTimeMillis() / 1000 / WINDOW_SECONDS * WINDOW_SECONDS
 
-// The page is laid out at this height and only a 96dp strip of it is shown. The page itself is not modified.
+// The WebView keeps a full page height; a native frame shows only a strip of it (or a taller one when tapped).
 private const val PAGE_HEIGHT_DP = 900
-private const val DEFAULT_TOP_DP = 200f
+private const val STRIP_DP = 110
+private const val FULL_DP = 480
 
 /** Page position (CSS px, which equal dp) of the visible "Price To Beat" label, or -1 while it is not there. */
 private const val FIND_JS = """
@@ -53,10 +54,11 @@ private const val FIND_JS = """
 """
 
 /** The official polymarket.com price row for the live 5-minute market. Display only. */
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 fun PolymarketPriceCard(modifier: Modifier = Modifier) {
     var start by remember { mutableLongStateOf(windowStart()) }
+    var full by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(1_000)
@@ -66,7 +68,9 @@ fun PolymarketPriceCard(modifier: Modifier = Modifier) {
     // A new window gets a fresh WebView, so the previous round's price is never left on screen.
     key(start) {
         var web by remember { mutableStateOf<WebView?>(null) }
-        var top by remember { mutableFloatStateOf(DEFAULT_TOP_DP) }
+        var progress by remember { mutableIntStateOf(0) }
+        var found by remember { mutableStateOf(false) }
+        var top by remember { mutableFloatStateOf(200f) }
         var error by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(web) {
             val view = web ?: return@LaunchedEffect
@@ -74,39 +78,58 @@ fun PolymarketPriceCard(modifier: Modifier = Modifier) {
                 delay(500)
                 view.evaluateJavascript(FIND_JS) { result ->
                     val y = result?.toFloatOrNull() ?: -1f
-                    if (y >= 0f) top = (y - 12f).coerceIn(0f, PAGE_HEIGHT_DP - 96f)
+                    found = y >= 0f
+                    if (found) top = y
                 }
             }
         }
-        Box(
-            modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(16.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
+        val shift = (top - if (full) 150f else 12f).coerceIn(0f, (PAGE_HEIGHT_DP - FULL_DP).toFloat())
+        val status = error ?: when {
+            found -> "polymarket.com"
+            progress < 100 -> "Loading $progress%"
+            else -> "Page loaded, price not found"
+        }
+        Column(modifier.fillMaxWidth()) {
             AndroidView(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .wrapContentHeight(Alignment.Top, unbounded = true)
-                    .height(PAGE_HEIGHT_DP.dp)
-                    .offset(y = -top.dp),
+                modifier = Modifier.fillMaxWidth().height(if (full) FULL_DP.dp else STRIP_DP.dp),
                 factory = { context ->
-                    WebView(context).apply {
-                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    val page = WebView(context).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
+                        settings.useWideViewPort = true
+                        // Present as the phone's browser rather than an embedded view.
+                        settings.userAgentString = settings.userAgentString.replace("; wv", "")
+                        setOnTouchListener { _, _ -> true }
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onProgressChanged(view: WebView, newProgress: Int) {
+                                progress = newProgress
+                            }
+                        }
                         webViewClient = object : WebViewClient() {
                             override fun onReceivedError(view: WebView, request: WebResourceRequest, e: WebResourceError) {
-                                if (request.isForMainFrame) error = e.description.toString()
+                                if (request.isForMainFrame) error = "Did not load: ${e.description}"
+                            }
+
+                            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                                if (request.isForMainFrame) error = "Polymarket returned HTTP ${response.statusCode}"
                             }
                         }
                         loadUrl("https://polymarket.com/event/btc-updown-5m-$start")
                         web = this
                     }
+                    val height = (PAGE_HEIGHT_DP * context.resources.displayMetrics.density).toInt()
+                    FrameLayout(context).apply {
+                        addView(page, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height))
+                    }
                 },
-                onRelease = { it.destroy() },
+                update = { frame -> frame.getChildAt(0).translationY = -shift * frame.resources.displayMetrics.density },
+                onRelease = { (it.getChildAt(0) as WebView).destroy() },
             )
-            // Takes the touches so the page cannot be tapped or scrolled.
-            Box(Modifier.matchParentSize().pointerInput(Unit) {})
-            error?.let { Text("Polymarket did not load: $it", style = MaterialTheme.typography.bodySmall) }
+            Text(
+                status + if (full) " · tap here to crop" else " · tap here for a bigger view",
+                modifier = Modifier.fillMaxWidth().clickable { full = !full }.padding(8.dp),
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }
