@@ -12,6 +12,7 @@ import com.mainnetwallet.polybot.data.net.Endpoint
 import com.mainnetwallet.polybot.data.net.LiveFeed
 import com.mainnetwallet.polybot.data.net.NetworkMonitor
 import com.mainnetwallet.polybot.data.net.OkHttpTransport
+import com.mainnetwallet.polybot.data.net.PriceStream
 import com.mainnetwallet.polybot.data.net.TargetParse
 import com.mainnetwallet.polybot.data.net.UrlUtils
 import com.mainnetwallet.polybot.data.store.AppPrefs
@@ -62,6 +63,7 @@ class AppGraph(app: Application) {
         scope.launch { prefsStore.saveTunnel(forUrl, url) }
     })
     val api = BotApi(ApiClient(transport, endpoint) { token })
+    val priceStream = PriceStream(wsClient, endpoint) { token }
     val connectionTester = ConnectionTester(transport)
 
     private val feed: LiveFeed = LiveFeed(

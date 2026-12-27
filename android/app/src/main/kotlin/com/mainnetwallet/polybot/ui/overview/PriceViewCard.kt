@@ -1,7 +1,6 @@
 package com.mainnetwallet.polybot.ui.overview
 
 import android.graphics.BitmapFactory
-import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
@@ -17,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -24,38 +24,47 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.mainnetwallet.polybot.data.net.BotApi
+import com.mainnetwallet.polybot.data.net.PriceStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** Polymarket's price row, photographed by the server (the phone itself need not reach Polymarket). */
 @Composable
-fun PriceViewCard(api: BotApi, modifier: Modifier = Modifier) {
+fun PriceViewCard(stream: PriceStream, modifier: Modifier = Modifier) {
     var picture by remember { mutableStateOf<ImageBitmap?>(null) }
     var message by remember { mutableStateOf("Polymarket price: starting on the server…") }
     var info by remember { mutableStateOf("") }
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(api, owner) {
-        // Asks only while the app is on screen, so the server's browser can close otherwise.
+    LaunchedEffect(stream, owner) {
+        // Connected only while the app is on screen, so the server's browser can close otherwise.
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 try {
-                    val (image, error, live) = api.priceView()
-                    info = live
-                    picture = if (image.isEmpty()) {
-                        null
-                    } else {
-                        val bytes = Base64.decode(image, Base64.DEFAULT)
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    stream.watch { event ->
+                        when (event) {
+                            is PriceStream.Event.Picture -> {
+                                val bitmap = withContext(Dispatchers.Default) {
+                                    BitmapFactory.decodeByteArray(event.jpeg, 0, event.jpeg.size)
+                                }
+                                picture = bitmap?.asImageBitmap()
+                            }
+                            is PriceStream.Event.Status -> {
+                                info = event.info
+                                if (!event.live) picture = null
+                                message = event.error.ifEmpty { "Polymarket price: loading on the server…" }
+                            }
+                        }
                     }
-                    message = error.ifEmpty { "Polymarket price: loading on the server…" }
+                    message = "Polymarket price: reconnecting…"
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    picture = null
                     message = "Polymarket price: ${e.message}"
                 }
-                delay(500)
+                picture = null  // never leave an old price on screen
+                delay(1000)
             }
         }
     }
@@ -68,7 +77,11 @@ fun PriceViewCard(api: BotApi, modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxWidth().aspectRatio(412f / 96f).clip(RoundedCornerShape(16.dp)),
                 contentScale = ContentScale.FillWidth,
             )
-            Text(info, style = MaterialTheme.typography.labelSmall)
+            Text(
+                info,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (info.startsWith("STUCK")) MaterialTheme.colorScheme.error else Color.Unspecified,
+            )
         }
     } else {
         Text(message, modifier = modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall)

@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.auth import AuthService, build_auth_router
+from app.api.price_view import PriceView
 from app.api.routes import build_router
 from app.api.ws import RealtimeHub, build_ws_router
 from app.config.runtime import SettingsService
@@ -101,9 +102,12 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     app.include_router(build_auth_router(auth, settings.cors_origin_list, settings.host_allowlist))
-    app.include_router(build_router(bot, runtime, settings, analytics, auth))
+    price_view = PriceView()
+    app.include_router(build_router(bot, runtime, settings, analytics, auth, price_view))
     app.include_router(
-        build_ws_router(hub, bot.snapshot, settings.api_token, auth, settings.cors_origin_list, settings.host_allowlist)
+        build_ws_router(
+            hub, bot.snapshot, settings.api_token, auth, settings.cors_origin_list, settings.host_allowlist, price_view
+        )
     )
     # Serve the prebuilt dashboard (backend/app/static, built from frontend/) from the same origin as the
     # API, so cookies and the WebSocket work without a separate proxy. Registered last: API routes win.

@@ -4,6 +4,7 @@ import asyncio
 import hmac
 import json
 import logging
+import time
 
 from app.api.origin import build_origin_checker
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -160,17 +161,18 @@ def build_ws_router(
     auth=None,
     cors_origins: list[str] | None = None,
     trusted_hosts: list[str] | None = None,
+    price_view=None,
 ) -> APIRouter:
     router = APIRouter()
     origin_allowed = build_origin_checker(cors_origins or [], trusted_hosts)
 
-    @router.websocket("/api/ws")
-    async def websocket_endpoint(websocket: WebSocket) -> None:
+    async def allowed_in(websocket: WebSocket) -> bool:
+        """Origin and login/token check for a WebSocket; closes the socket when it fails."""
         # Browsers attach Origin to WebSocket handshakes and do not apply CORS to them, so another website
         # could otherwise stream the live state. Clients without Origin (Android app, scripts) are unaffected.
         if not origin_allowed(websocket.headers.get("origin"), websocket.headers.get("host")):
             await websocket.close(code=1008)
-            return
+            return False
         expected = api_token.strip()
         login_on = auth is not None and auth.enabled
         if expected or login_on:
@@ -180,7 +182,13 @@ def build_ws_router(
                 allowed = bool(supplied) and hmac.compare_digest(supplied.encode(), expected.encode())
             if not allowed:
                 await websocket.close(code=1008)
-                return
+                return False
+        return True
+
+    @router.websocket("/api/ws")
+    async def websocket_endpoint(websocket: WebSocket) -> None:
+        if not await allowed_in(websocket):
+            return
         await hub.connect(websocket)
         try:
             hub.send_to(websocket, {"type": "state", "data": await snapshot_factory()})
@@ -193,5 +201,28 @@ def build_ws_router(
             logger.debug("ws client dropped: %s", exc)
         finally:
             await hub.disconnect(websocket)
+
+    @router.websocket("/api/price-view/ws")
+    async def price_view_stream(websocket: WebSocket) -> None:
+        """Pushes each new price picture as a binary JPEG, and a status line about once a second."""
+        if price_view is None or not await allowed_in(websocket):
+            return
+        await websocket.accept()
+        sent, status, status_at = None, None, 0.0
+        try:
+            while True:
+                seq, image, error, info = price_view.frame()
+                line = {"live": bool(image), "error": error, "info": info}
+                if line != status or time.monotonic() - status_at >= 1:
+                    status, status_at = line, time.monotonic()
+                    await asyncio.wait_for(websocket.send_text(_encode(line)), timeout=5)
+                if image and seq != sent:
+                    sent = seq
+                    await asyncio.wait_for(websocket.send_bytes(image), timeout=5)
+                elif not image:
+                    sent = None
+                await asyncio.sleep(0.03)
+        except Exception as exc:  # the viewer left
+            logger.debug("price view viewer dropped: %s", exc)
 
     return router

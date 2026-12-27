@@ -151,13 +151,13 @@ object UrlUtils {
         }
 
     /** https -> wss, http -> ws; the API token travels as `?token=` because browsers/OkHttp cannot set WS headers reliably. */
-    fun wsUrl(baseUrl: String, token: String): String {
+    fun wsUrl(baseUrl: String, token: String, path: String = "/api/ws"): String {
         val url = baseUrl.toHttpUrlOrNull() ?: error("Invalid base URL")
         val scheme = if (url.scheme == "https") "wss" else "ws"
         val host = if (url.host.contains(':')) "[${url.host}]" else url.host
         val defaultPort = if (url.scheme == "https") 443 else 80
         val port = if (url.port != defaultPort) ":${url.port}" else ""
         val query = if (token.isNotEmpty()) "?token=" + URLEncoder.encode(token, "UTF-8") else ""
-        return "$scheme://$host$port/api/ws$query"
+        return "$scheme://$host$port$path$query"
     }
 }

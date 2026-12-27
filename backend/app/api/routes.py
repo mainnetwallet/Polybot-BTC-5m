@@ -43,6 +43,7 @@ def build_router(
     settings: Settings,
     analytics,
     auth: AuthService | None = None,
+    price_view: PriceView | None = None,
 ) -> APIRouter:
     def require_token(request: Request) -> None:
         """Dashboard login (session cookie) and/or the optional API_TOKEN header for scripts.
@@ -89,7 +90,7 @@ def build_router(
             "db_revision": current_revision(),
         }
 
-    price_view = PriceView()
+    price_view = price_view or PriceView()
 
     @router.get("/price-view")
     async def price_view_picture() -> dict:
