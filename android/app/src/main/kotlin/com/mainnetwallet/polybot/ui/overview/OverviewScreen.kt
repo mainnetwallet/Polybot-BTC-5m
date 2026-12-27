@@ -115,6 +115,7 @@ fun OverviewScreen(modifier: Modifier = Modifier) {
                     },
                 )
                 HeroCard(snap.market, snap.btc, history.btc, snap.account, snap.strategy.inWindow, snap.strategy, marketEndMs)
+                PriceViewCard(graph.api)
                 TapBuyCard(
                     // a little air above the one-tap box so it sits lower, not glued to the hero card
                     modifier = Modifier.padding(top = 14.dp),

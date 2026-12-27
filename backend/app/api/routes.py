@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import ValidationError
 from sqlalchemy import select
 
+from app.api.price_view import PriceView
 from app.api.origin import build_cross_site_guard
 from app.api.schemas import (
     BuyLimitCancelRequest,
@@ -87,6 +88,12 @@ def build_router(
             "market_data": bot.data.status,
             "db_revision": current_revision(),
         }
+
+    price_view = PriceView()
+
+    @router.get("/price-view")
+    async def price_view_picture() -> dict:
+        return price_view.read()
 
     @router.get("/state")
     async def state() -> dict:

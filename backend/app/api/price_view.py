@@ -1,0 +1,68 @@
+"""A picture of Polymarket's own price row, taken by a headless browser on this machine. Display only.
+
+Needs `pip install playwright` and `playwright install chromium`; without them the answer says so.
+The browser starts when the app asks and closes after 30 idle seconds.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import re
+import time
+
+IDLE_SECONDS = 30
+RETRY_SECONDS = 30
+SHOT_EVERY = 1.5
+
+
+class PriceView:
+    def __init__(self) -> None:
+        self._task: asyncio.Task | None = None
+        self._asked = self._taken = 0.0
+        self._failed = float("-inf")
+        self._image = self._error = ""
+
+    def read(self) -> dict:
+        now = self._asked = time.monotonic()
+        if (self._task is None or self._task.done()) and now - self._failed >= RETRY_SECONDS:
+            self._image = self._error = ""
+            self._task = asyncio.get_running_loop().create_task(self._run())
+        return {"image": self._image if now - self._taken < 10 else "", "error": self._error}
+
+    async def _run(self) -> None:
+        try:
+            from playwright.async_api import async_playwright
+
+            async with async_playwright() as playwright:
+                browser = await playwright.chromium.launch()
+                try:
+                    await self._watch(browser)
+                finally:
+                    await browser.close()
+        except Exception as error:  # never let the picture disturb the bot
+            self._failed = time.monotonic()
+            self._error = str(error).strip().split("\n")[0][:200]
+
+    async def _watch(self, browser) -> None:
+        page = await browser.new_page(viewport={"width": 412, "height": 900}, device_scale_factor=2, color_scheme="dark")
+        shown = 0
+        while time.monotonic() - self._asked < IDLE_SECONDS:
+            start = int(time.time()) // 300 * 300
+            try:
+                if start != shown:
+                    self._image = ""
+                    url = f"https://polymarket.com/event/btc-updown-5m-{start}"
+                    await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+                    shown = start
+                label = page.get_by_text(re.compile(r"^price to beat$", re.I)).filter(visible=True).first
+                await label.wait_for(timeout=15000)
+                top = max((await label.bounding_box())["y"] - 12, 0)
+                png = await page.screenshot(clip={"x": 0, "y": top, "width": 412, "height": 96})
+                self._image = base64.b64encode(png).decode()
+                self._taken = time.monotonic()
+                self._error = ""
+            except Exception as error:
+                self._error = str(error).strip().split("\n")[0][:200]
+                shown = 0  # load the page again
+            await asyncio.sleep(SHOT_EVERY)
