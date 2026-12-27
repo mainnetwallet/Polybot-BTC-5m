@@ -14,6 +14,16 @@ import time
 IDLE_SECONDS = 30
 RETRY_SECONDS = 30
 FRAME_EVERY = 1 / 15  # at most 15 pictures a second
+STILL_DIGITS_JS = """() => {
+  // The price's digits roll on every change, and the price never stops changing: show them still.
+  document.querySelectorAll('number-flow-react, number-flow').forEach(function (f) {
+    if (f.__still) return;
+    f.__still = true;
+    Object.defineProperty(f, '_animated', { configurable: true, get: function () { return false; }, set: function () {} });
+    f.computedAnimated = false;
+    if (f.shadowRoot) f.shadowRoot.getAnimations().forEach(function (a) { try { a.finish(); } catch (e) {} });
+  });
+}"""
 STUCK_SECONDS = 10  # the price moves all the time: an unchanged picture this long means the page froze
 WARN_SECONDS = 3
 
@@ -80,6 +90,7 @@ class PriceView:
                     shown = start
                 label = page.get_by_text(re.compile(r"^price to beat$", re.I)).filter(visible=True).first
                 await label.wait_for(timeout=15000)
+                await page.evaluate(STILL_DIGITS_JS)
                 top = max((await label.bounding_box())["y"] - 12, 0)
                 shot = await page.screenshot(type="jpeg", quality=80, clip={"x": 0, "y": top, "width": 412, "height": 96})
                 self._taken = time.monotonic()

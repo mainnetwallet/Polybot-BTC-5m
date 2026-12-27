@@ -48,6 +48,14 @@ private const val FULL_DP = 480
 private const val FIND_JS = """
 (function () {
   if (!document.body) return null;
+  // The price's digits roll on every change, and the price never stops changing: show them still.
+  document.querySelectorAll('number-flow-react, number-flow').forEach(function (f) {
+    if (f.__still) return;
+    f.__still = true;
+    Object.defineProperty(f, '_animated', { configurable: true, get: function () { return false; }, set: function () {} });
+    f.computedAnimated = false;
+    if (f.shadowRoot) f.shadowRoot.getAnimations().forEach(function (a) { try { a.finish(); } catch (e) {} });
+  });
   var walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (walk.nextNode()) {
     if (walk.currentNode.nodeValue.trim().toLowerCase() !== 'price to beat') continue;
@@ -121,6 +129,7 @@ fun PolymarketPriceCard(modifier: Modifier = Modifier) {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.useWideViewPort = true
+                    settings.textZoom = 100 // the phone's font size setting would break the page's layout
                     // Present as the phone's browser rather than an embedded view.
                     settings.userAgentString = settings.userAgentString.replace("; wv", "")
                     webViewClient = object : WebViewClient() {
