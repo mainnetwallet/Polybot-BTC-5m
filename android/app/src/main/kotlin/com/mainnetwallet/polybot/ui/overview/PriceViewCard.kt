@@ -3,6 +3,7 @@ package com.mainnetwallet.polybot.ui.overview
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,13 +33,15 @@ import kotlinx.coroutines.delay
 fun PriceViewCard(api: BotApi, modifier: Modifier = Modifier) {
     var picture by remember { mutableStateOf<ImageBitmap?>(null) }
     var message by remember { mutableStateOf("Polymarket price: starting on the server…") }
+    var info by remember { mutableStateOf("") }
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(api, owner) {
         // Asks only while the app is on screen, so the server's browser can close otherwise.
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 try {
-                    val (image, error) = api.priceView()
+                    val (image, error, live) = api.priceView()
+                    info = live
                     picture = if (image.isEmpty()) {
                         null
                     } else {
@@ -52,18 +55,21 @@ fun PriceViewCard(api: BotApi, modifier: Modifier = Modifier) {
                     picture = null
                     message = "Polymarket price: ${e.message}"
                 }
-                delay(1_500)
+                delay(500)
             }
         }
     }
     val shown = picture
     if (shown != null) {
-        Image(
-            shown,
-            contentDescription = "Polymarket price to beat and current price",
-            modifier = modifier.fillMaxWidth().aspectRatio(412f / 96f).clip(RoundedCornerShape(16.dp)),
-            contentScale = ContentScale.FillWidth,
-        )
+        Column(modifier.fillMaxWidth()) {
+            Image(
+                shown,
+                contentDescription = "Polymarket price to beat and current price",
+                modifier = Modifier.fillMaxWidth().aspectRatio(412f / 96f).clip(RoundedCornerShape(16.dp)),
+                contentScale = ContentScale.FillWidth,
+            )
+            Text(info, style = MaterialTheme.typography.labelSmall)
+        }
     } else {
         Text(message, modifier = modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall)
     }

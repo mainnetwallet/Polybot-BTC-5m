@@ -25,10 +25,11 @@ import kotlinx.serialization.json.put
 
 /** Typed view of the backend REST API (backend/app/api/routes.py). Errors are [ApiException]s. */
 class BotApi(private val client: ApiClient) {
-    /** The server's picture of Polymarket's price row (base64 PNG), and why there is none. */
-    suspend fun priceView(): Pair<String, String> = withContext(Dispatchers.Default) {
+    /** The server's picture of Polymarket's price row (base64), why there is none, and how live it is. */
+    suspend fun priceView(): Triple<String, String, String> = withContext(Dispatchers.Default) {
         val body = AppJson.parseToJsonElement(client.send("GET", "/api/price-view")).jsonObject
-        body["image"]?.jsonPrimitive?.content.orEmpty() to body["error"]?.jsonPrimitive?.content.orEmpty()
+        val text = { key: String -> body[key]?.jsonPrimitive?.content.orEmpty() }
+        Triple(text("image"), text("error"), text("info"))
     }
 
 

@@ -10,10 +10,11 @@ import asyncio
 import base64
 import re
 import time
+from collections import deque
 
 IDLE_SECONDS = 30
 RETRY_SECONDS = 30
-SHOT_EVERY = 1.5
+SHOT_EVERY = 0.4
 
 
 class PriceView:
@@ -22,20 +23,26 @@ class PriceView:
         self._asked = self._taken = 0.0
         self._failed = float("-inf")
         self._image = self._error = ""
+        self._changed = 0.0
+        self._messages: deque[float] = deque(maxlen=500)  # times of live-feed messages
 
     def read(self) -> dict:
         now = self._asked = time.monotonic()
         if (self._task is None or self._task.done()) and now - self._failed >= RETRY_SECONDS:
             self._image = self._error = ""
             self._task = asyncio.get_running_loop().create_task(self._run())
-        return {"image": self._image if now - self._taken < 10 else "", "error": self._error}
+        fresh = bool(self._image) and now - self._taken < 10
+        recent = sum(1 for at in self._messages if now - at < 5)
+        info = f"changed {now - self._changed:.0f}s ago · live feed {recent} msg/5s" if fresh else ""
+        return {"image": self._image if fresh else "", "error": self._error, "info": info}
 
     async def _run(self) -> None:
         try:
             from playwright.async_api import async_playwright
 
             async with async_playwright() as playwright:
-                browser = await playwright.chromium.launch()
+                # The full browser rather than the stripped headless shell, so the page behaves as in Chrome.
+                browser = await playwright.chromium.launch(channel="chromium")
                 try:
                     await self._watch(browser)
                 finally:
@@ -45,7 +52,15 @@ class PriceView:
             self._error = str(error).strip().split("\n")[0][:200]
 
     async def _watch(self, browser) -> None:
-        page = await browser.new_page(viewport={"width": 412, "height": 900}, device_scale_factor=2, color_scheme="dark")
+        major = browser.version.split(".")[0]
+        page = await browser.new_page(
+            viewport={"width": 412, "height": 900},
+            device_scale_factor=2,
+            color_scheme="dark",
+            # Without "HeadlessChrome" in it: some live feeds ignore headless visitors.
+            user_agent=f"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36",
+        )
+        page.on("websocket", lambda ws: ws.on("framereceived", lambda _: self._messages.append(time.monotonic())))
         shown = 0
         while time.monotonic() - self._asked < IDLE_SECONDS:
             start = int(time.time()) // 300 * 300
@@ -58,9 +73,11 @@ class PriceView:
                 label = page.get_by_text(re.compile(r"^price to beat$", re.I)).filter(visible=True).first
                 await label.wait_for(timeout=15000)
                 top = max((await label.bounding_box())["y"] - 12, 0)
-                png = await page.screenshot(clip={"x": 0, "y": top, "width": 412, "height": 96})
-                self._image = base64.b64encode(png).decode()
+                shot = await page.screenshot(type="jpeg", quality=80, clip={"x": 0, "y": top, "width": 412, "height": 96})
+                image = base64.b64encode(shot).decode()
                 self._taken = time.monotonic()
+                if image != self._image:
+                    self._image, self._changed = image, self._taken
                 self._error = ""
             except Exception as error:
                 self._error = str(error).strip().split("\n")[0][:200]
