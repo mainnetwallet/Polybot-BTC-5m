@@ -2,7 +2,6 @@ package com.mainnetwallet.polybot.ui.overview
 
 import android.annotation.SuppressLint
 import android.graphics.Color
-import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.webkit.WebResourceError
@@ -12,9 +11,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -27,6 +24,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.dp
@@ -39,12 +37,11 @@ private const val WINDOW_SECONDS = 300L
 
 private fun windowStart(): Long = System.currentTimeMillis() / 1000 / WINDOW_SECONDS * WINDOW_SECONDS
 
-// The WebView keeps a full page height; a native frame shows only a strip of it (or a taller one when opened).
+// The WebView keeps a full page height; a native frame shows only a strip of it.
 private const val PAGE_HEIGHT_DP = 900
 private const val STRIP_DP = 60
 // Height of the row itself (label and price): the strip leaves the same space above and below it.
 private const val ROW_DP = 42
-private const val FULL_DP = 480
 
 /**
  * [top, left, right, red, green, blue] of the visible price row: its place in the view (CSS px, which equal dp)
@@ -98,13 +95,12 @@ private const val FIND_JS = """
 
 /**
  * polymarket.com's price row for the live 5-minute market, loaded by this phone itself, so it moves as the
- * website does. Display only. The bigger view takes touches, to close a popup that covers the page.
+ * website does. Display only: touches on the page are ignored.
  */
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 fun PolymarketPriceCard(modifier: Modifier = Modifier) {
     var start by remember { mutableLongStateOf(windowStart()) }
-    var full by remember { mutableStateOf(false) }
     var web by remember { mutableStateOf<WebView?>(null) }
     var found by remember { mutableStateOf(false) }
     var row by remember { mutableStateOf<List<Float>?>(null) }
@@ -149,15 +145,14 @@ fun PolymarketPriceCard(modifier: Modifier = Modifier) {
             )
             return@Column
         }
-        val shownDp = if (full) FULL_DP else STRIP_DP
         val top = row?.get(0) ?: 200f
-        val margin = if (full) 150f else (STRIP_DP - ROW_DP) / 2f
-        val shift = (top - margin).coerceIn(0f, (PAGE_HEIGHT_DP - shownDp).toFloat())
+        val shift = (top - (STRIP_DP - ROW_DP) / 2f).coerceIn(0f, (PAGE_HEIGHT_DP - STRIP_DP).toFloat())
         AndroidView(
             // The page is taller than the card: without both clips it draws over the cards around it.
-            modifier = Modifier.fillMaxWidth().height(shownDp.dp).clipToBounds(),
+            modifier = Modifier.fillMaxWidth().height(STRIP_DP.dp).clipToBounds(),
             factory = { context ->
                 val page = WebView(context).apply {
+                    setOnTouchListener { _, _ -> true }
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.useWideViewPort = true
@@ -193,44 +188,25 @@ fun PolymarketPriceCard(modifier: Modifier = Modifier) {
                 val view = frame.getChildAt(0) as WebView
                 val density = frame.resources.displayMetrics.density
                 view.translationY = -shift * density
-                // Cropped: move the row to the middle, and paint the gap it leaves in the page's own colour.
+                // Move the row to the middle, and paint the gap it leaves in the page's own colour.
                 val place = row
-                view.translationX = if (full || place == null || view.width == 0) {
+                view.translationX = if (place == null || view.width == 0) {
                     0f
                 } else {
                     ((view.width / density - (place[2] - place[1])) / 2f - place[1]) * density
                 }
                 if (place != null) frame.setBackgroundColor(Color.rgb(place[3].toInt(), place[4].toInt(), place[5].toInt()))
-                val touchable = full
-                view.setOnTouchListener { v, event ->
-                    // Open: the page gets the finger, not the screen's scrolling. Cropped: touches are ignored.
-                    if (touchable && event.actionMasked == MotionEvent.ACTION_DOWN) {
-                        v.parent.requestDisallowInterceptTouchEvent(true)
-                    }
-                    !touchable
-                }
             },
             onRelease = {
                 web = null
                 (it.getChildAt(0) as WebView).destroy()
             },
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(
-                (if (found) "phone · polymarket.com" else "phone · loading…") +
-                    if (full) " · tap to crop" else " · tap for a bigger view",
-                modifier = Modifier.clickable {
-                    if (full) web?.evaluateJavascript("window.scrollTo(0, 0)", null)
-                    full = !full
-                }.padding(horizontal = 8.dp, vertical = 2.dp),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(
-                "Reload",
-                modifier = Modifier.clickable { reload++ }.padding(horizontal = 8.dp, vertical = 2.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
+        Text(
+            "Reload",
+            modifier = Modifier.align(Alignment.End).clickable { reload++ }.padding(horizontal = 8.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
     }
 }
