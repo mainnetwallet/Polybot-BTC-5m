@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import { AccountCard } from "../components/overview/AccountCard";
 import { BtcTapeCard } from "../components/overview/BtcTapeCard";
 import { PositionsCard } from "../components/overview/PositionsCard";
+import { PriceViewCard } from "../components/overview/PriceViewCard";
 import { RiskFeedCard } from "../components/overview/RiskFeedCard";
 import { RoundClockCard } from "../components/overview/RoundClockCard";
 import { StageChecksCard } from "../components/overview/StageChecksCard";
@@ -50,6 +51,8 @@ export function Overview() {
             : undefined
         }
       >
+        <PriceViewCard />
+
         {/* the screen of the design: six cards in two rows that fill the window */}
         <div className={cx("ov-grid", fit.active && "ov-screen")}>
           <RoundClockCard className="ov-top-left" />
