@@ -43,6 +43,11 @@ step "Installing backend dependencies"
 .venv/bin/python -m pip install -r backend/requirements.txt || fail "pip install failed. Check your network connection and retry."
 sha256sum backend/requirements.txt | cut -d' ' -f1 > .venv/.requirements.sha
 
+step "Installing the headless browser for the Polymarket price row"
+.venv/bin/python -m playwright install chromium \
+    || dim "Chromium not installed; the bot works, the Polymarket price row will not."
+dim "If the row reports missing libraries: sudo .venv/bin/python -m playwright install-deps chromium"
+
 step "Installing dashboard dependencies"
 (
     cd frontend

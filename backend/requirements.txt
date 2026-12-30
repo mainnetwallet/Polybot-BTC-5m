@@ -11,3 +11,5 @@ py-clob-client-v2>=1.2.1
 python-dotenv>=1.0
 pytest>=8.0
 pytest-asyncio>=0.24
+# Headless browser for the Polymarket price row on the dashboard (browser: `playwright install chromium`).
+playwright>=1.49

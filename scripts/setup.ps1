@@ -56,6 +56,10 @@ Write-Step "Installing backend dependencies"
 & $VenvPython -m pip install -r (Join-Path $Root "backend\requirements.txt")
 if ($LASTEXITCODE -ne 0) { Fail "pip install failed. Check your network connection and retry." }
 
+Write-Step "Installing the headless browser for the Polymarket price row"
+& $VenvPython -m playwright install chromium
+if ($LASTEXITCODE -ne 0) { Write-Host "WARNING: Chromium not installed; the bot works, the Polymarket price row will not." -ForegroundColor Yellow }
+
 Write-Step "Installing dashboard dependencies"
 Push-Location (Join-Path $Root "frontend")
 try {
