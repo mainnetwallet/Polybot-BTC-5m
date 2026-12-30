@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from app.config.settings import Settings  # noqa: E402
+from app.live_trading.engine import api_failure_detail  # noqa: E402
 from py_clob_client_v2 import AssetType, BalanceAllowanceParams, ClobClient  # noqa: E402
 
 TYPE_NAMES = {
@@ -79,8 +80,8 @@ def main() -> int:
                 pass
             response = client.get_balance_allowance(params)
             balance = to_units(response.get("balance")) if isinstance(response, dict) else None
-        except Exception as exc:  # never print exception text (could echo request data)
-            print(f"{label}: failed ({type(exc).__name__})")
+        except Exception as exc:  # only status + server error text (raw exception text could echo request data)
+            print(f"{label}: failed ({api_failure_detail(exc)})")
             continue
         print(f"{label}: pUSD balance = {balance if balance is not None else 'unknown'}")
         if balance and (best is None or balance > best[1]):

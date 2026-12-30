@@ -230,6 +230,30 @@ def _error_text(exc: Exception) -> str:
     return str(detail)[:200]
 
 
+BALANCE_RETRY_SECONDS = 0.5
+
+
+def api_failure_detail(exc: Exception) -> str:
+    """Why the CLOB call failed: HTTP status plus the server's own error text (never request data)."""
+    if not hasattr(exc, "status_code"):
+        return type(exc).__name__
+    status = exc.status_code
+    message = getattr(exc, "error_msg", None)
+    if isinstance(message, dict):
+        message = message.get("error") or message.get("message")
+    text = " ".join(str(message or "").split())[:160]
+    if status is None:
+        return "no response from the Polymarket CLOB: check internet / VPN / DNS"
+    detail = f"HTTP {status}" + (f": {text}" if text and not text.startswith("<") else "")
+    if status == 401:
+        detail += " - API key rejected: check POLYMARKET_PRIVATE_KEY, or clear POLYMARKET_API_KEY/SECRET/PASSPHRASE"
+    elif status == 400:
+        detail += " - check POLYMARKET_SIGNATURE_TYPE and POLYMARKET_FUNDER_ADDRESS (run scripts\\check_wallet.py)"
+    elif status == 403:
+        detail += " - request blocked: your IP or region may be restricted by Polymarket"
+    return detail
+
+
 def classify_post_exception(exc: Exception) -> ExecutionReport:
     """Map an SDK exception raised while building/posting an order to an ExecutionReport.
 
@@ -857,7 +881,7 @@ class LiveExecutionEngine(ExecutionEngine):
         try:
             return await asyncio.to_thread(self._balance_sync, client)
         except Exception as exc:
-            logger.warning("live balance query failed (%s)", type(exc).__name__)
+            logger.warning("live balance query failed (%s)", api_failure_detail(exc))
             return None
 
     @staticmethod
@@ -902,6 +926,42 @@ class LiveExecutionEngine(ExecutionEngine):
             return max(values) if values else None
         return None
 
+    def _read_collateral(self, client) -> tuple[float | None, float | None]:
+        return self._balance_sync(client), self._allowance_sync(client)
+
+    def _use_derived_creds_sync(self, client) -> bool:
+        """Replace API credentials from .env with ones derived from the private key.
+
+        Only when .env supplies them: derived credentials were just issued, so deriving again is pointless.
+        """
+        s = self._settings
+        if not (s.polymarket_api_key and s.polymarket_api_secret and s.polymarket_api_passphrase):
+            return False
+        try:
+            client.set_api_creds(client.create_or_derive_api_key())
+        except Exception as exc:
+            logger.warning("could not derive API credentials (%s)", api_failure_detail(exc))
+            return False
+        logger.warning(
+            "POLYMARKET_API_KEY/SECRET/PASSPHRASE were rejected (HTTP 401); "
+            "using credentials derived from the private key"
+        )
+        return True
+
+    async def _read_collateral_with_recovery(self, client) -> tuple[float | None, float | None]:
+        """Read balance/allowance; recover once from rejected .env credentials or a passing error."""
+        try:
+            return await asyncio.to_thread(self._read_collateral, client)
+        except Exception as exc:
+            status = getattr(exc, "status_code", 0)
+            if status == 401 and await asyncio.to_thread(self._use_derived_creds_sync, client):
+                await asyncio.to_thread(self._refresh_collateral_sync, client)
+            elif status is None or status >= 500:
+                await asyncio.sleep(BALANCE_RETRY_SECONDS)
+            else:
+                raise
+            return await asyncio.to_thread(self._read_collateral, client)
+
     async def validate(self) -> dict:
         """Confirm the wallet can actually trade. Raises LiveTradingUnavailable."""
         try:
@@ -914,11 +974,10 @@ class LiveExecutionEngine(ExecutionEngine):
             ) from exc
         await asyncio.to_thread(self._refresh_collateral_sync, client)
         try:
-            balance = await asyncio.to_thread(self._balance_sync, client)
-            allowance = await asyncio.to_thread(self._allowance_sync, client)
+            balance, allowance = await self._read_collateral_with_recovery(client)
         except Exception as exc:
             raise LiveTradingUnavailable(
-                f"balance query failed ({type(exc).__name__})"
+                f"balance query failed ({api_failure_detail(exc)})"
             ) from exc
         if balance is None:
             raise LiveTradingUnavailable("could not read collateral (pUSD) balance")

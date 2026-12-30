@@ -821,3 +821,68 @@ def test_sell_floor_tolerance_setting_defaults_and_bounds():
     for bad in (-1, 6):
         with pytest.raises(Exception):
             SettingsPatch(sell_floor_tolerance_ticks=bad)
+
+
+# ---------------------------------------------------------------------------
+# Live validation: balance query failures
+# ---------------------------------------------------------------------------
+class _BalanceClient:
+    """Fails with each of ``errors`` in turn, then answers."""
+
+    def __init__(self, *errors):
+        self.errors = list(errors)
+        self.creds = None
+
+    def update_balance_allowance(self, params):
+        pass
+
+    def get_balance_allowance(self, params):
+        if self.errors:
+            raise self.errors.pop(0)
+        return {"balance": "5000000", "allowance": "1000000000"}
+
+    def create_or_derive_api_key(self):
+        return "derived"
+
+    def set_api_creds(self, creds):
+        self.creds = creds
+
+
+def _validate_with(client, monkeypatch, **settings):
+    monkeypatch.setattr("app.live_trading.engine.BALANCE_RETRY_SECONDS", 0)
+    engine = LiveExecutionEngine(Settings(**settings))
+
+    async def ready():
+        return client
+
+    engine._get_client = ready
+    return asyncio.run(engine.validate())
+
+
+_ENV_CREDS = {
+    "polymarket_api_key": "k",
+    "polymarket_api_secret": "s",
+    "polymarket_api_passphrase": "p",
+}
+
+
+def test_rejected_env_api_creds_are_replaced_by_derived_ones(monkeypatch):
+    client = _BalanceClient(_api_error(401, {"error": "Unauthorized/Invalid api key"}))
+    assert _validate_with(client, monkeypatch, **_ENV_CREDS)["balance"] == 5.0
+    assert client.creds == "derived"
+
+
+def test_balance_query_is_retried_once_after_a_network_error(monkeypatch):
+    from py_clob_client_v2.exceptions import PolyApiException
+
+    client = _BalanceClient(PolyApiException(error_msg="Request exception!"))
+    assert _validate_with(client, monkeypatch)["balance"] == 5.0
+    assert client.creds is None
+
+
+def test_balance_query_failure_names_status_and_server_error(monkeypatch):
+    from app.live_trading.engine import LiveTradingUnavailable
+
+    client = _BalanceClient(_api_error(400, {"error": "invalid signature type"}))
+    with pytest.raises(LiveTradingUnavailable, match="HTTP 400: invalid signature type"):
+        _validate_with(client, monkeypatch)
