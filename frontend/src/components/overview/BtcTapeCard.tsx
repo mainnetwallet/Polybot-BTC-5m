@@ -7,6 +7,7 @@ import { LoadingPanel } from "../LoadingPanel";
 import { TapBuyPanel } from "./TapBuyPanel";
 import { useBot } from "../../hooks/BotContext";
 import { useBtcCandles, useBtcHistoryState } from "../../hooks/BtcTape";
+import { usePriceView } from "../../hooks/usePriceView";
 import { cx, fmtPx, fmtSignedPct, fmtHms, isNum, usdParts } from "../../lib/format";
 import { isTapOrder, type StageId } from "../../lib/stages";
 
@@ -47,6 +48,7 @@ export function BtcTapeCard({ orders, className }: { orders: OrderRow[]; classNa
   const historyStart = start !== null ? start - HISTORY_ROUNDS * ROUND_MS : null;
   const tape = useBtcCandles(historyStart, end, tf.candleMs);
   const historyState = useBtcHistoryState();
+  const priceView = usePriceView();
 
   const pickTimeframe = (id: TimeframeId) => {
     setTfId(id);
@@ -142,33 +144,62 @@ export function BtcTapeCard({ orders, className }: { orders: OrderRow[]; classNa
       <div className="tape-body">
         <div className="tape-main min-w-0">
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <div className={cx("hero-num text-[34px]", btc?.stale && "!text-slate-500")}>
-          {parts ? (
-            <>
-              ${parts.whole}
-              <span className="hero-dec">.{parts.dec}</span>
-            </>
-          ) : (
-            "—"
-          )}
-        </div>
-        {pct !== null ? (
-          <span
-            className={cx("chip", pct >= 0 ? "border-up/25 bg-up/10 text-up" : "border-down/25 bg-down/10 text-down")}
-            title="Change of the BTC price since the price to beat was set at the start of the round"
-          >
-            {fmtSignedPct(pct)}
-          </span>
-        ) : null}
-        {isNum(beat) ? (
-          <span className="chip border-amber/30 bg-amber/10 text-amber" title={btc?.price_to_beat_source ?? undefined}>
-            Price to beat ${beat.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
-          </span>
-        ) : btc?.enabled ? (
-          <span className="chip border-amber/30 bg-amber/10 text-amber" title={btc.price_to_beat_error ?? undefined}>
-            Waiting for the official price to beat
-          </span>
-        ) : null}
+        {priceView.picture ? (
+          <>
+            {/* Polymarket's own row already has the price to beat, the price and the gap */}
+            <img
+              src={priceView.picture}
+              alt="Polymarket price to beat and current price"
+              className="aspect-[412/96] w-[300px] max-w-full rounded-xl"
+            />
+            <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+              {pct !== null ? (
+                <span
+                  className={cx("chip", pct >= 0 ? "border-up/25 bg-up/10 text-up" : "border-down/25 bg-down/10 text-down")}
+                  title="Change of the BTC price since the price to beat was set at the start of the round"
+                >
+                  {fmtSignedPct(pct)}
+                </span>
+              ) : null}
+              <span
+                className={cx("line-clamp-2 text-[11px]", priceView.info.startsWith("STUCK") ? "text-down" : "text-slate-500")}
+                title={priceView.info}
+              >
+                {priceView.info}
+              </span>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className={cx("hero-num text-[34px]", btc?.stale && "!text-slate-500")}>
+              {parts ? (
+                <>
+                  ${parts.whole}
+                  <span className="hero-dec">.{parts.dec}</span>
+                </>
+              ) : (
+                "—"
+              )}
+            </div>
+            {pct !== null ? (
+              <span
+                className={cx("chip", pct >= 0 ? "border-up/25 bg-up/10 text-up" : "border-down/25 bg-down/10 text-down")}
+                title="Change of the BTC price since the price to beat was set at the start of the round"
+              >
+                {fmtSignedPct(pct)}
+              </span>
+            ) : null}
+            {isNum(beat) ? (
+              <span className="chip border-amber/30 bg-amber/10 text-amber" title={btc?.price_to_beat_source ?? undefined}>
+                Price to beat ${beat.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+              </span>
+            ) : btc?.enabled ? (
+              <span className="chip border-amber/30 bg-amber/10 text-amber" title={btc.price_to_beat_error ?? undefined}>
+                Waiting for the official price to beat
+              </span>
+            ) : null}
+          </>
+        )}
         {btc && btc.enabled && (!btc.connected || btc.stale) ? (
           <span className="chip border-down/30 bg-down/10 text-down" title={btc.last_error ?? undefined}>
             {btc.connected ? "Stale price" : "Price feed offline"}
@@ -188,14 +219,21 @@ export function BtcTapeCard({ orders, className }: { orders: OrderRow[]; classNa
             fill
           />
           </div>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[12px] text-slate-500">
-            <span>
+          <div className="mt-2 flex items-center justify-between gap-x-4 text-[12px] text-slate-500 empty:hidden">
+            {priceView.picture ? null : (
+              <span className="min-w-0 truncate" title={priceView.message}>
+                Polymarket row: {priceView.message}
+              </span>
+            )}
+            {priceView.picture && historyState !== "unavailable" ? null : (
+            <span className="shrink-0">
               {tape.candles.length > 0
                 ? historyState === "unavailable"
                   ? `Server history not loaded (restart the backend). Candles start at ${fmtHms(firstTick)}`
                   : `${tape.candles.length} candles from ${fmtHms(firstTick)}. Drag the chart to see older ones`
                 : "Waiting for the first price"}
             </span>
+            )}
           </div>
         </div>
         </div>

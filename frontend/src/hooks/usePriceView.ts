@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
-import { apiToken } from "../../api/client";
-import { cx } from "../../lib/format";
+import { apiToken } from "../api/client";
 
 /** A connection that says nothing for this long is dead: drop it and connect again. */
 const SILENCE_MS = 8000;
 
 /** Polymarket's price row (price to beat and gap), photographed by the server and pushed over a WebSocket. */
-export function PriceViewCard() {
+export function usePriceView() {
   const [picture, setPicture] = useState("");
   const [message, setMessage] = useState("starting on the server…");
   const [info, setInfo] = useState("");
@@ -84,18 +83,5 @@ export function PriceViewCard() {
     };
   }, []);
 
-  return (
-    <div className="mx-auto mb-3.5 w-full max-w-[520px]">
-      <div className="flex aspect-[412/96] items-center justify-center overflow-hidden rounded-2xl">
-        {picture ? (
-          <img src={picture} alt="Polymarket price to beat and current price" className="h-full w-full" />
-        ) : (
-          <p className="panel w-full px-4 py-3 text-center text-[13px] text-slate-500">Polymarket price: {message}</p>
-        )}
-      </div>
-      {picture ? (
-        <p className={cx("mt-1 text-center text-[11.5px]", info.startsWith("STUCK") ? "text-down" : "text-slate-500")}>{info}</p>
-      ) : null}
-    </div>
-  );
+  return { picture, message, info };
 }
