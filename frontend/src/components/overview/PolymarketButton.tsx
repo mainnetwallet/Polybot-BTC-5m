@@ -1,20 +1,25 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 
 const ROUND_S = 300;
+
+// Kept outside React, so the window still moves to the next round after a visit to another dashboard page.
+let page: Window | null = null;
+let shownUrl = "";
 
 /**
  * Opens the round's page on polymarket.com in a small window of this same browser, and moves that window to the
  * next round by itself.
  */
 export function PolymarketButton({ roundStartMs }: { roundStartMs: number | null }) {
-  const page = useRef<Window | null>(null);
   const url = (startMs: number | null) => {
     const start = Math.floor((startMs ?? Date.now()) / 1000 / ROUND_S) * ROUND_S;
     return `https://polymarket.com/event/btc-updown-5m-${start}`;
   };
 
   useEffect(() => {
-    if (roundStartMs !== null && page.current && !page.current.closed) page.current.location.replace(url(roundStartMs));
+    if (roundStartMs === null || !page || page.closed || url(roundStartMs) === shownUrl) return;
+    shownUrl = url(roundStartMs);
+    page.location.replace(shownUrl);
   }, [roundStartMs]);
 
   const open = () => {
@@ -25,9 +30,10 @@ export function PolymarketButton({ roundStartMs }: { roundStartMs: number | null
     } catch {
       /* already on polymarket.com */
     }
-    target.location.replace(url(roundStartMs));
+    shownUrl = url(roundStartMs);
+    target.location.replace(shownUrl);
     target.focus();
-    page.current = target;
+    page = target;
   };
 
   return (
